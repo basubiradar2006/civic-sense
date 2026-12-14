@@ -1,6 +1,7 @@
 package com.example.civic_sense;
 
 import com.example.civic_sense.entity.Role;
+import com.example.civic_sense.entity.Complaint;
 import com.example.civic_sense.entity.User;
 import com.example.civic_sense.repository.ComplaintRepository;
 import com.example.civic_sense.repository.UserRepository;
@@ -147,6 +148,33 @@ class CivicSenseApplicationTests {
         mvc.perform(post("/api/auth/register").contentType("application/json").content("""
                 {"email":"unauthorized-officer@example.test","name":"Unauthorised","password":"test","role":"OFFICER"}
                 """)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void mapRequiresLoginAndIncludesMergedAndUnlocatedReportsWithoutPersonalData() throws Exception {
+        int id = submit("""
+                {"category":"Garbage","description":"private","latitude":15.87,"longitude":74.48}
+                """);
+        Complaint child = new Complaint();
+        child.setUser(citizen);
+        child.setCategory("Garbage");
+        child.setLatitude(15.87);
+        child.setLongitude(74.48);
+        child.setPriority("critical");
+        child.setMergedIntoId((long) id);
+        complaints.save(child);
+        int missing = submit("""
+                {"category":"Other","description":"No GPS"}
+                """);
+        mvc.perform(get("/api/complaints/map")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/complaints/map").header("Authorization", bearer(citizen)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == " + id + ")].latitude").value(org.hamcrest.Matchers.contains(15.87)))
+                .andExpect(jsonPath("$[?(@.id == " + child.getId() + ")].mergedIntoId").value(org.hamcrest.Matchers.contains(id)))
+                .andExpect(jsonPath("$[?(@.id == " + child.getId() + ")].priority").value(org.hamcrest.Matchers.contains("CRITICAL")))
+                .andExpect(jsonPath("$[?(@.id == " + missing + ")]").isNotEmpty())
+                .andExpect(jsonPath("$..user").doesNotExist())
+                .andExpect(jsonPath("$..description").doesNotExist());
     }
 
     private int submit(String body) throws Exception {

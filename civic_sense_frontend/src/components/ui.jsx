@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import {
     STATUS_FLOW,
     assessmentStatus,
@@ -150,6 +151,7 @@ export function Icon({ name, size = 18, className = "" }) {
 // =====================================================
 
 export function AppHeader({ role, user, live, onLogout, children }) {
+    const { pathname } = useLocation();
     return (
         <header className="cp-header">
             <div className="cp-header-inner">
@@ -165,6 +167,11 @@ export function AppHeader({ role, user, live, onLogout, children }) {
 
                 <div className="cp-header-actions">
                     <LiveBadge status={live} />
+                    {pathname !== "/map" && (
+                        <Link className="cp-map-link" to="/map" aria-label="City map" title="City map">
+                            <Icon name="pin" size={17} /><span>City map</span>
+                        </Link>
+                    )}
                     {children}
                     <div className="cp-user">
                         <span className="cp-avatar">

@@ -151,9 +151,28 @@
 }
 
 .cp-header-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
     display: flex;
     align-items: center;
     gap: 10px;
+}
+.cp-map-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--cp-primary-strong);
+    font-weight: 700;
+    text-decoration: none;
+    padding: 8px;
+    border-radius: 9px;
+    background: var(--cp-primary-soft);
+}
+.cp-map-link:hover { background: #c9ebe5; }
+@media (max-width: 720px) {
+    .cp-header-inner { flex-wrap: wrap; }
+    .cp-header-actions { gap: 6px; }
+    .cp-header-actions .cp-user { display: none; }
 }
 
 .cp-user {

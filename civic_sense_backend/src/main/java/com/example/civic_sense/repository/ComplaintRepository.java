@@ -2,6 +2,7 @@ package com.example.civic_sense.repository;
 
 import com.example.civic_sense.entity.Complaint;
 import com.example.civic_sense.entity.User;
+import com.example.civic_sense.dto.MapPoint;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -30,6 +31,16 @@ public interface ComplaintRepository
     // =====================================================
 
     List<Complaint> findByMergedIntoIdIsNull();
+
+    @Query("""
+        SELECT new com.example.civic_sense.dto.MapPoint(
+            c.id, c.latitude, c.longitude, c.category, c.status,
+            upper(coalesce(nullif(trim(c.severityLevel), ''), nullif(trim(c.priority), ''), 'UNASSESSED')),
+            c.createdAt, c.reportCount, c.mergedIntoId, c.severityAssessment)
+        FROM Complaint c
+        ORDER BY c.id DESC
+    """)
+    List<MapPoint> findMapPoints();
 
     List<Complaint> findTop20ByMergedIntoIdIsNullOrderByIdDesc();
 

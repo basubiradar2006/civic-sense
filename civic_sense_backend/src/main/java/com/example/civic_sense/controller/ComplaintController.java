@@ -1,6 +1,7 @@
 package com.example.civic_sense.controller;
 
 import com.example.civic_sense.dto.NearbyComplaintResponse;
+import com.example.civic_sense.dto.MapPoint;
 import com.example.civic_sense.entity.Complaint;
 import com.example.civic_sense.entity.Role;
 import com.example.civic_sense.entity.User;
@@ -386,6 +387,13 @@ public class ComplaintController {
     // =====================================================
     // GET SINGLE COMPLAINT
     // =====================================================
+
+    @GetMapping("/map")
+    public List<MapPoint> mapPoints(Principal principal) {
+        if (principal == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        currentUser(principal);
+        return complaintRepository.findMapPoints();
+    }
 
     @GetMapping("/{id}")
     public Complaint getComplaint(@PathVariable Long id) {

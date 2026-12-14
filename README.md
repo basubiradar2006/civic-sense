@@ -1,5 +1,38 @@
 # CivicPulse — Civic Complaint & Accountability Platform
 
+### City map
+
+Choose **City map** after signing in or open `/map`. The map fits all matching
+complaints and defaults to Belagavi when empty. Standard OpenStreetMap tiles
+require internet access. **My location** uses browser permission and requires
+HTTPS or localhost. The map does not save the device position.
+
+* Enter a city or state and press Enter to zoom and filter every map layer and
+  the report list. **Clear area** removes the place filter. Bengaluru (including
+  Bangalore and Bengalore), Belagavi, Bagalkote and Karnataka resolve locally.
+  The bundled `src/lib/localPlaces.json` contains simplified Nominatim results
+  (polygon_threshold 0.0005, English names, December 2026), © OpenStreetMap
+  contributors under [ODbL 1.0](https://www.openstreetmap.org/copyright).
+  Other names go to OpenStreetMap Nominatim on first search. Set `VITE_PLACE_SEARCH_URL` to
+  use another Nominatim-compatible search endpoint. A dashed rectangle marks
+  an approximate search extent when no boundary polygon is available.
+* The authenticated `GET /api/complaints/map` endpoint returns one summary per
+  report, including merged submissions. All signed-in roles can see these locations.
+  Reports without usable GPS are listed separately from the mapped count.
+  In Pins mode, lines connect displaced pins to their actual GPS locations.
+  Critical pins stay red even after resolution. Other resolved pins are green.
+  Clusters are optional and turn red if they contain any critical report.
+* Heat colors show relative density at the current zoom. Each mapped report contributes
+  equally. Filters use inclusive creation dates. Repeated road damage lists
+  named roads with at least two distinct pothole, road damage or road collapse
+  complaints in the results. It does not establish a failed repair.
+* To overlay wards, select a local GeoJSON FeatureCollection of Polygon or
+  MultiPolygon features in WGS84 longitude/latitude order. Supported labels
+  include `name`, `WARD_NAME`, `ward` and `WARD_NO`. The file stays in the
+  browser until you leave the page. Municipal boundaries are not bundled.
+* Run `node --test tests/mapData.test.js` in `civic_sense_frontend` for map logic
+  and the Maven test suite in `civic_sense_backend` for endpoint coverage.
+
 ---
 
 ## 🔑 Login Credentials
