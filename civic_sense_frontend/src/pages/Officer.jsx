@@ -1,3 +1,5 @@
+import PotholeReview from "../components/PotholeReview";
+import Performance from "../components/Performance";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import HazardEvidenceFields from "../components/HazardEvidenceFields";
@@ -40,7 +42,7 @@ import "../styles/Dashboard.css";
 
 // Work queues shown as tabs
 const QUEUES = {
-    ACTION: { label: "Needs action", match: (c) => ["PENDING", "VERIFIED", "COMPLETED"].includes(c.status) },
+    ACTION: { label: "Needs action", match: (c) => c.reopenRequested || ["PENDING", "VERIFIED", "COMPLETED"].includes(c.status) },
     FIELD: { label: "In the field", match: (c) => ["ASSIGNED", "IN_PROGRESS"].includes(c.status) },
     RESOLVED: { label: "Resolved", match: (c) => c.status === "RESOLVED" },
     ALL: { label: "All", match: () => true },
@@ -349,6 +351,7 @@ function Officer() {
                     ))}
                 </section>
 
+                <Performance reports={complaints} />
                 <section className="cp-insights">
                     <div className="cp-panel cp-panel-body">
                         <div className="cp-insight-head">
@@ -531,6 +534,7 @@ function Officer() {
                                     onMerge={merge}
                                     onReanalyse={reanalyse}
                                     onReview={review}
+                                    onInspect={c => run("inspect-"+c.id, () => api("/api/complaints/"+c.id+"/inspection", {method:"POST"}), "Inspection requested")}
                                     onOpenReport={(id) => navigate(`/report/${id}`)}
                                 />
                             )}
@@ -561,8 +565,10 @@ function OfficerDetail({
     onMerge,
     onReanalyse,
     onReview,
+    onInspect,
     onOpenReport,
 }) {
+    const [visionOpen, setVisionOpen] = useState(false);
     const [contractorId, setContractorId] = useState(c.contractor?.id ? String(c.contractor.id) : "");
     const [reports, setReports] = useState(null);
     const [mergeTarget, setMergeTarget] = useState("");
@@ -600,8 +606,32 @@ function OfficerDetail({
                 </button>
             </div>
 
+            {["Pothole", "Road Damage", "Road Collapse"].includes(c.category) && (
+                <div className="cp-detail-section">
+                    {c.severityAssessment?.demoContract && (
+                        <strong>
+                            {c.severityAssessment.roadMatchStatus === "OFFICER_MATCHED"
+                                ? "Officer-confirmed road" : "GPS suggestion only"}
+                            {" - "}{c.severityAssessment.demoContract.route}
+                            {" - "}{c.severityAssessment.demoContract.username} (demo)
+                        </strong>
+                    )}
+                    {c.status === "PENDING" && (
+                        c.severityAssessment?.demoContract && c.severityAssessment.roadMatchStatus === "OFFICER_MATCHED"
+                            ? <p>Verifying will assign this job to the confirmed road's contractor.</p>
+                            : <p>Check for a side road or service lane. Use "Review evidence or correct the road"
+                                below to select the affected road. Without a confirmed contract, verification
+                                leaves this job unassigned.</p>
+                    )}
+                </div>
+            )}
             {/* ---------- actions ---------- */}
             <div className="cp-actions">
+                {c.reopenRequested && c.status === "RESOLVED" && (
+                    <button className="cp-btn cp-btn-danger" onClick={() => onReopen(c)} disabled={!!busy}>
+                        Citizen requested review - Send for rework
+                    </button>
+                )}
                 {c.status === "PENDING" && (
                     <button className="cp-btn cp-btn-primary" onClick={() => onVerify(c)} disabled={!!busy}>
                         {busy === `verify-${c.id}` ? <Spinner /> : <Icon name="shield" size={16} />} Verify complaint
@@ -663,7 +693,22 @@ function OfficerDetail({
                 </div>
             </div>
 
+            {["pothole","potholes","road damage"].includes(c.category?.toLowerCase()) && (
+                <div className="cp-detail-section">
+                    <button className="cp-btn cp-btn-primary" onClick={()=>setVisionOpen(true)}>
+                        Review potholes with YOLO
+                    </button>
+                    {c.history?.at(-1)?.action === "INSPECTION_REQUESTED" && <p>Field inspection requested</p>}
+                    {visionOpen && <PotholeReview complaint={c} onReview={onReview} onInspect={onInspect}
+                        busy={busy} onClose={()=>setVisionOpen(false)} />}
+                </div>
+            )}
             {c.description && <p className="cp-detail-desc">{c.description}</p>}
+            {c.photoWarning && <p>{c.photoWarning}</p>}
+            {c.suggestedCategory && <p>Similar verified photos suggest {c.suggestedCategory}. Check the category.</p>}
+            {c.similarReport && <button className="cp-btn cp-btn-ghost" onClick={() => onOpenReport(c.similarReport)}>
+                Compare similar photo on report #{c.similarReport}
+            </button>}
 
             {/* ---------- severity ---------- */}
             <div className="cp-detail-section">
@@ -691,11 +736,11 @@ function OfficerDetail({
                             Affected road
                             <select value={severityReview.roadId}
                                 onChange={(event) => setSeverityReview({ ...severityReview, roadId: event.target.value })}>
-                                <option value="">Use automatic road match</option>
+                                <option value="">GPS suggestion only (no automatic assignment)</option>
                                 <option value="UNMATCHED">No reliable road match</option>
                                 {severityReview.candidates.map(({ road, distanceMeters }) => (
                                     <option key={road.id} value={road.id}>
-                                        {road.name || road.roadClass} · {Math.round(distanceMeters)} m · {road.id}
+                                        {road.name || "Unnamed"} ({road.roadClass}) · {Math.round(distanceMeters)} m · {road.id}
                                     </option>
                                 ))}
                             </select>

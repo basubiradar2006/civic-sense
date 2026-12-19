@@ -1,3 +1,4 @@
+import Evidence from "../components/Evidence";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -153,7 +154,7 @@ export function Icon({ name, size = 18, className = "" }) {
 export function AppHeader({ role, user, live, onLogout, children }) {
     const { pathname } = useLocation();
     return (
-        <header className="cp-header">
+        <><header className="cp-header">
             <div className="cp-header-inner">
                 <div className="cp-brand">
                     <span className="cp-brand-mark">
@@ -185,6 +186,10 @@ export function AppHeader({ role, user, live, onLogout, children }) {
                 </div>
             </div>
         </header>
+        {user?.role === "CITIZEN" && pathname !== "/complaint" && <nav className="cp-mobile-nav" aria-label="Citizen">
+            {Object.entries({"/citizen":"Home","/complaint":"Report","/nearby-complaints":"Nearby","/map":"Map"})
+                .map(([url,name]) => <Link key={url} to={url} aria-current={pathname === url ? "page" : undefined}>{name}</Link>)}
+        </nav>}</>
     );
 }
 
@@ -402,9 +407,9 @@ export function MediaThumb({ complaint, onOpen, className = "" }) {
             title="View evidence"
         >
             {video ? (
-                <video src={complaint.mediaUrl} muted preload="metadata" />
+                <Evidence video src={complaint.mediaUrl} muted preload="metadata" />
             ) : (
-                <img
+                <Evidence
                     src={complaint.mediaUrl}
                     alt={complaint.category || "Evidence"}
                     loading="lazy"
@@ -446,9 +451,9 @@ export function MediaModal({ complaint, onClose }) {
                 </div>
                 <div className="cp-modal-body">
                     {isVideo(complaint) ? (
-                        <video src={complaint.mediaUrl} controls autoPlay playsInline />
+                        <Evidence video src={complaint.mediaUrl} controls autoPlay playsInline />
                     ) : (
-                        <img src={complaint.mediaUrl} alt={complaint.category || "Evidence"} />
+                        <Evidence src={complaint.mediaUrl} alt={complaint.category || "Evidence"} />
                     )}
                 </div>
             </div>

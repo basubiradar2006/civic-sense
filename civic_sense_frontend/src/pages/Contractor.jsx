@@ -1,6 +1,9 @@
+import FieldPlan from "../components/FieldPlan";
+import { position } from "../lib/field";
+import Evidence from "../components/Evidence";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "../supabaseClient";
+import { uploadEvidence } from "../lib/upload";
 import {
     ActivityBell,
     AppHeader,
@@ -60,6 +63,25 @@ function Contractor() {
     const [media, setMedia] = useState(null);
     const [flashIds, setFlashIds] = useState([]);
     const [activity, setActivity] = useState([]);
+    // Rebuild open job notifications after sign-in, including reports received offline.
+    const notifications = useMemo(() => {
+        const messages = jobs.filter(TABS.QUEUE.match).flatMap((job) => {
+            const history = job.history || [];
+            const start = history.findLastIndex((event) => event.action === "ASSIGNED");
+            return history.slice(Math.max(start, 0)).flatMap(({ action, at }) => {
+                const title = {
+                    ASSIGNED: "New job",
+                    INSPECTION_REQUESTED: "Site inspection requested",
+                    REPORT_MERGED: "Another citizen report",
+                }[action];
+                if (!title) return [];
+                const road = job.severityAssessment?.demoContract?.route || job.severityAssessment?.roadName;
+                return [{ key: [job.id, action, at].join("-"), at, id: job.id, tone: "warn",
+                    text: [title, complaintCode(job), road || job.category].join(" - ") }];
+            });
+        });
+        return [...messages, ...activity].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 30);
+    }, [jobs, activity]);
     const { toasts, push, dismiss } = useToasts();
 
     // =====================================================
@@ -116,10 +138,6 @@ function Contractor() {
             setJobs((list) => upsertById(list, c));
             if (!known && c.status === "ASSIGNED") {
                 push(`New job assigned: ${complaintCode(c)} · ${c.category}`, "warn");
-                setActivity((items) => [
-                    { key: `${event.at}-${c.id}`, at: new Date().toISOString(), id: c.id, tone: "warn", text: `New job ${complaintCode(c)} — ${c.category}` },
-                    ...items,
-                ].slice(0, 30));
                 flash(c.id);
             } else if (known && event.type === "UPDATED") {
                 const before = jobs.find((j) => j.id === c.id);
@@ -156,7 +174,9 @@ function Contractor() {
     const transition = async (job, action, message) => {
         setBusy(`${action}-${job.id}`);
         try {
-            const updated = await api(`/api/complaints/${job.id}/${action}`, { method: "PUT" });
+            const body = action === "complete" && job.latitude != null && job.longitude != null
+                ? await position() : undefined;
+            const updated = await api(`/api/complaints/${job.id}/${action}`, { method: "PUT", body });
             setJobs((list) => upsertById(list, updated));
             push(message, "success");
         } catch (err) {
@@ -202,7 +222,7 @@ function Contractor() {
     return (
         <div className="cp-app">
             <AppHeader role="Contractor" user={user} live={live} onLogout={logout}>
-                <ActivityBell items={activity} onSelect={() => setTab("QUEUE")} />
+                <ActivityBell items={notifications} onSelect={() => setTab("QUEUE")} />
             </AppHeader>
 
             <main className="cp-main">
@@ -216,6 +236,7 @@ function Contractor() {
                         </p>
                     </div>
                 </section>
+                <FieldPlan jobs={jobs} />
 
                 {error && (
                     <div className="cp-error">
@@ -307,6 +328,7 @@ function JobCard({ job, busy, flash, onMedia, onStart, onComplete, onToast }) {
     const [uploading, setUploading] = useState(false);
     const inputRef = useRef(null);
 
+    const hasProof = photos.some(p => !job.proofRequiredSince || p.uploadedAt >= job.proofRequiredSince);
     const showProof = ["IN_PROGRESS", "COMPLETED", "RESOLVED"].includes(job.status);
 
     useEffect(() => {
@@ -326,17 +348,7 @@ function JobCard({ job, busy, flash, onMedia, onStart, onComplete, onToast }) {
         try {
             const urls = [];
             for (const { file } of files) {
-                const ext = file.name?.split(".").pop() || "jpg";
-                const path = `work-photos/${job.id}/work-${job.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-
-                const { error } = await supabase.storage
-                    .from("evidence")
-                    .upload(path, file, { contentType: file.type || "image/jpeg", upsert: false });
-                if (error) throw new Error("Photo upload failed. Please try again.");
-
-                const { data } = supabase.storage.from("evidence").getPublicUrl(path);
-                if (!data?.publicUrl) throw new Error("Could not get the uploaded photo URL.");
-                urls.push(data.publicUrl);
+                urls.push(await uploadEvidence(file));
             }
 
             const saved = await api(`/api/complaints/${job.id}/work-photos`, {
@@ -394,7 +406,7 @@ function JobCard({ job, busy, flash, onMedia, onStart, onComplete, onToast }) {
                         <div className="cp-proof-strip">
                             {photos.map((p) => (
                                 <button key={p.id} className="cp-proof-photo" onClick={() => onMedia({ ...job, mediaUrl: p.photoUrl, mediaType: "IMAGE" })}>
-                                    <img src={p.photoUrl} alt="Work proof" loading="lazy" />
+                                    <Evidence src={p.photoUrl} alt="Work proof" loading="lazy" />
                                 </button>
                             ))}
                             {files.map((f, i) => (
@@ -421,7 +433,7 @@ function JobCard({ job, busy, flash, onMedia, onStart, onComplete, onToast }) {
                         <input
                             ref={inputRef}
                             type="file"
-                            accept="image/*"
+                            accept="image/jpeg,image/png,image/webp"
                             capture="environment"
                             multiple
                             hidden
@@ -460,10 +472,10 @@ function JobCard({ job, busy, flash, onMedia, onStart, onComplete, onToast }) {
                         <button
                             className="cp-btn cp-btn-primary"
                             onClick={onComplete}
-                            disabled={!!busy || uploading || photos.length === 0}
-                            title={photos.length === 0 ? "Upload at least one proof photo first" : ""}
+                            disabled={!!busy || uploading || !hasProof}
+                            title={!hasProof ? "Upload a new proof photo for this repair" : ""}
                         >
-                            {busy === `complete-${job.id}` ? <Spinner /> : <Icon name="check" size={16} />} Mark complete
+                            {busy === `complete-${job.id}` ? <Spinner /> : <Icon name="check" size={16} />} Complete on site
                         </button>
                     </>
                 )}

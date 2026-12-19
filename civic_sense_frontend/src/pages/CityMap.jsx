@@ -7,7 +7,7 @@ import { inPlace } from "../lib/placeSearch";
 import { api, AuthError, clearSession, getStoredUser, getToken } from "../lib/api";
 import { STATUS_FLOW, SEVERITY_ORDER, statusLabel, complaintCode } from "../lib/format";
 import { useRealtime } from "../lib/useRealtime";
-import { colorOf, filterPoints, hasLocation, inWard, readWards, recurringRoads } from "../lib/mapData";
+import { colorOf, filterPoints, hasLocation, inWard, readWards, inspectionRows } from "../lib/mapData";
 import "../styles/CityMap.css";
 
 const initial = { search: "", category: "", priority: "", status: "", from: "", to: "", ward: "", place: null };
@@ -75,17 +75,30 @@ function Explorer({ user }) {
     const local = useMemo(() => filters.place ? points?.filter(p => inPlace(p, filters.place)) : points,
         [points, filters.place]);
     const categories = useMemo(() => [...new Set(points?.map(p => p.category).filter(Boolean))].sort(), [points]);
+    const [playing, setPlaying] = useState(false);
+    const days = useMemo(() => [...new Set((local || []).map(p => p.createdAt?.slice(0,10)).filter(Boolean))].sort(), [local]);
+    useEffect(() => {
+        if (!playing) return;
+        const timer = setTimeout(() => {
+            const next = days.find(day => day > filters.to && day >= filters.from);
+            if (!next) { setPlaying(false); return; }
+            setFilters(previous => ({...previous,to:next}));
+        }, 900);
+        return () => clearTimeout(timer);
+    }, [days, filters.to, filters.from, playing]);
     const results = useMemo(() => {
         const ward = wards[filters.ward];
         const filtered = filterPoints(local || [], filters);
         return ward ? filtered.filter(p => hasLocation(p) && inWard(p, ward)) : filtered;
     }, [local, filters, wards]);
     const mapped = useMemo(() => results.filter(hasLocation), [results]);
-    const roads = useMemo(() => recurringRoads(mapped), [mapped]);
+    const [asOf] = useState(Date.now);
+    const roads = useMemo(() => inspectionRows(mapped, asOf), [mapped, asOf]);
     const selected = results.find(p => p.id === selectedId);
     const dashboard = { CITIZEN: "/citizen", OFFICER: "/officer", CONTRACTOR: "/contractor" }[user.role] || "/";
 
     function update(next) {
+        setPlaying(false);
         select(null);
         setLimit(40);
         setFilters(next);
@@ -147,12 +160,22 @@ function Explorer({ user }) {
             </div>
             {filters.to && filters.from > filters.to && <p role="alert">Choose an end date on or after the start date.</p>}
             {error && <p role="alert">Couldn’t refresh complaints. {points && "Showing the last available results."} <button onClick={refresh}>Retry</button></p>}
+            {days.length > 1 && <div className="cm-playback">
+                <button onClick={() => {
+                    if (playing) { setPlaying(false); return; }
+                    if (!filters.to || filters.to >= days.at(-1)) update({...filters,to:days.find(d => d >= filters.from) || ""});
+                    setPlaying(true);
+                }}>{playing ? "Pause playback" : "Play report dates"}</button>
+                <span>{filters.to || "All dates"} / current statuses</span>
+                {filters.to && <button onClick={() => update({...filters,to:""})}>Show through today</button>}
+            </div>}
             <div className="cm-body">
                 <ComplaintMap points={mapped} place={filters.place} heat={mode === "Heatmap"} clustered={mode === "Clusters"} selected={selected} select={select}
                     wards={wards} wardIndex={filters.ward} fitKey={filters} />
                 <aside>
                     <div className="cm-summary">
                         <h2>Reports <span>{results.length}</span></h2>
+                        <small>{results.filter(p => p.status === "RESOLVED").length} resolved</small>
                         <button onClick={refresh}>Refresh</button>
                     </div>
                     <div className="cm-list">
@@ -175,9 +198,11 @@ function Explorer({ user }) {
                         {limit < results.length && <button onClick={() => setLimit(limit + 40)}>Show more reports</button>}
                     </div>
                     {roads.length > 0 && <div className="cm-roads">
-                        <h3>Repeated road damage</h3>
+                        <h3>Road inspection priorities</h3>
+                        <small>Filtered reports only. Each open issue adds 10, high or critical adds 15 more, and each issue filed in 90 days adds 5. Capped at 100.</small>
                         {roads.map(r => <button key={r.name} onClick={() => update({ ...filters, search: r.name })}>
-                            {r.name} · {r.count} issues</button>)}
+                            {r.name} / {r.score} of 100 / {r.open} open of {r.count}
+                            <small> / {r.monthly} reports per 30 days at the recent rate</small></button>)}
                     </div>}
                     <div className="cm-wards">
                         {wards.length > 0 && <select aria-label="Filter by ward" {...field("ward")}>

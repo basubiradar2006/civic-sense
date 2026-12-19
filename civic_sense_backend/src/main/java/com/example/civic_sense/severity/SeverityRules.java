@@ -103,7 +103,8 @@ public final class SeverityRules {
                     case "Estimated from survey AADT" -> "MEDIUM";
                     default -> "LOW";
                 },
-                road == null ? null : road.confidence(), road == null ? null : road.updatedAt());
+                road == null ? null : road.confidence(), road == null ? null : road.updatedAt(),
+                RoadContract.covers(category) ? match.contract() : null);
     }
 
     Double roadImportance(double classification, Double connectivity, Double essential, Double traffic) {

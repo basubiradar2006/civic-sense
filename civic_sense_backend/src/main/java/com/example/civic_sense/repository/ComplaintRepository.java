@@ -14,6 +14,31 @@ import java.util.List;
 public interface ComplaintRepository
         extends JpaRepository<Complaint, Long> {
 
+    List<Complaint> findByMergedIntoIdIsNullAndLatitudeBetweenAndLongitudeBetween(
+            double south, double north, double west, double east);
+
+    @Query("""
+        select c.id, c.category, c.photoEdges from Complaint c
+        where c.photoEdges is not null and c.mergedIntoId is null and c.status <> 'PENDING'
+        order by c.id desc
+        """)
+    List<Object[]> reviewedPhotos(org.springframework.data.domain.Pageable page);
+
+    interface LocationMedia {
+        Long getId();
+        String getMediaUrl();
+        String getMediaType();
+    }
+
+    @Query("""
+        select c.id as id, c.mediaUrl as mediaUrl, c.mediaType as mediaType
+        from Complaint c
+        where c.id = :master or c.mergedIntoId = :master
+           or (c.latitude = :latitude and c.longitude = :longitude)
+        order by c.id
+        """)
+    List<LocationMedia> locationMedia(Long master, Double latitude, Double longitude);
+
     // Complaints created by a citizen (includes merged child reports)
     List<Complaint> findByUser(User user);
 

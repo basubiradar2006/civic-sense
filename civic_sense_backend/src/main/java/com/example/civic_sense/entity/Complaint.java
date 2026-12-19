@@ -13,12 +13,19 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 @Entity
-@Table(name = "complaints")
+@Table(name = "complaints", indexes = @Index(name="complaint_position", columnList="latitude, longitude"))
 public class Complaint {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private Long id;
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private LocalDateTime proofRequiredSince;
+
+    public LocalDateTime getProofRequiredSince() { return proofRequiredSince; }
+    public void setProofRequiredSince(LocalDateTime value) { proofRequiredSince = value; }
 
     @Version
     @Column(nullable = false, columnDefinition = "bigint default 0")
@@ -150,12 +157,69 @@ public class Complaint {
     @JdbcTypeCode(SqlTypes.JSON)
     private List<SeverityReview> severityReviews;
 
+    @JsonIgnore
+    private Long photoEdges;
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private String photoWarning;
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private String suggestedCategory;
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private Long similarReport;
+
+    public void reviewPhoto(Long edges, String warning, Long similarId, String categoryGuess) {
+        photoEdges = edges;
+        photoWarning = warning;
+        similarReport = similarId;
+        suggestedCategory = categoryGuess;
+    }
+    public String getPhotoWarning() { return photoWarning; }
+    public String getSuggestedCategory() { return suggestedCategory; }
+    public Long getSimilarReport() { return similarReport; }
+    public boolean resembles(Long edges) {
+        return edges != null && photoEdges != null && Long.bitCount(edges ^ photoEdges) <= 4;
+    }
+
+    public record Event(String action, String at, String actor) {}
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private List<Event> history;
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private Integer rating;
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private Boolean reopenRequested;
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private LocalDateTime resolvedAt;
+
+    public List<Event> getHistory() { return history == null ? List.of() : List.copyOf(history); }
+    public Integer getRating() { return rating; }
+    public Boolean getReopenRequested() { return reopenRequested; }
+    public LocalDateTime getResolvedAt() { return resolvedAt; }
+
+    public void recordEvent(String action, String actor) {
+        history = new java.util.ArrayList<>(getHistory());
+        history.add(new Event(action, LocalDateTime.now().toString(), actor));
+        if ("RESOLVED".equals(action)) resolvedAt = LocalDateTime.now();
+        if ("REOPENED".equals(action)) {
+            resolvedAt = null;
+            reopenRequested = false;
+            rating = null;
+        }
+    }
+
+    public void rate(int stars) { rating = stars; }
+    public void requestReopen() { reopenRequested = true; }
+
     // =====================================================
     // CITIZEN WHO CREATED THE COMPLAINT
     // =====================================================
 
     @ManyToOne
     @JoinColumn(name = "user_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"email", "phone", "name"})
     private User user;
 
     // =====================================================
@@ -164,6 +228,7 @@ public class Complaint {
 
     @ManyToOne
     @JoinColumn(name = "contractor_id")
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"email", "phone"})
     private User contractor;
 
     // =====================================================

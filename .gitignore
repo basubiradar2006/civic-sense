@@ -10,3 +10,7 @@ db-data/
 *.log
 /.local-data/
 /scripts/__pycache__/
+
+/vision/__pycache__/
+/vision/.venv/
+/vision/*.pt

@@ -50,9 +50,8 @@ cp .env.example .env
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `civic_sense` / `civic` / `civic_sense` | Local database credentials |
 | `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | local `db` container | Point the backend at an external database instead |
 
-The `SPRING_DATASOURCE_*` environment variables override the datasource values hardcoded in
-`civic_sense/src/main/resources/application.properties`, because OS environment variables take
-precedence over that file — **no code changes required**.
+Compose supplies database credentials through SPRING_DATASOURCE_* environment variables.
+Read [the upgrade checklist](UPGRADE.md) before deploying against an existing database.
 
 ## How it works
 

@@ -4,13 +4,13 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.112.3",
     "leaflet": "^1.9.4",
     "leaflet.heat": "^1.0.1",
     "leaflet.markercluster": "^2.0.0",

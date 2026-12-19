@@ -17,10 +17,7 @@ COPY civic_sense_frontend/ ./
 
 ARG VITE_API_URL=""
 
-RUN if [ -f .env ]; then \
-        sed -i "s|^VITE_API_URL=.*|VITE_API_URL=${VITE_API_URL}|" .env; \
-    fi \
-    && npm run build
+RUN npm run build
 
 
 # ============================================================

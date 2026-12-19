@@ -1,0 +1,34 @@
+.pv-dialog {
+    position:fixed; inset:0; margin:auto; width:min(1350px,96vw); max-width:none; max-height:94svh;
+    overflow:auto; border:0; border-radius:20px; background:white; color:var(--cp-ink);
+    padding:0; box-shadow:0 24px 95px #001e2180; font-size:14px; line-height:1.5;
+}
+.pv-dialog::backdrop {background:#071917b8}
+body:has(.pv-dialog[open]) {overflow:hidden}
+.pv-dialog header {display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:white;z-index:3;padding:16px 24px;border-bottom:1px solid var(--cp-line)}
+.pv-dialog h2 {font-size:22px;margin:0}
+.pv-dialog h3 {font-size:19px;margin:12px 0}
+.pv-dialog p {margin:10px 0;color:#485e5b;font-size:14px}
+.pv-layout {display:grid;grid-template-columns:minmax(0,1fr) 315px;gap:20px;padding:20px}
+.pv-layout aside {padding:18px;background:#f1f7f5;border-radius:14px}
+.pv-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pv-dialog figure {margin:0;min-width:0}
+.pv-dialog figcaption {font-weight:700;margin:6px 0}
+.pv-stage {display:grid;place-items:center;min-height:100px;overflow:hidden;background:#152b2b;border-radius:12px;color:white}
+.pv-image {width:100%;position:relative;margin:auto;text-align:center}
+.pv-image img {display:block;width:100%;height:100%;object-fit:contain;max-height:48svh}
+.pv-image svg {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.pv-image svg.pv-draw {cursor:crosshair;pointer-events:auto;touch-action:manipulation}
+.pv-image text {fill:white;stroke:#142723;font-weight:bold;paint-order:stroke}
+.pv-dialog dl div {display:flex;gap:10px;justify-content:space-between;border-bottom:1px solid #d3e2de;padding:8px 0}
+.pv-dialog dd {font-weight:700;margin:0;text-align:right}
+.pv-dialog label {display:grid;gap:5px;font-size:13px;font-weight:600;margin:10px 0}
+.pv-dialog :is(input,textarea,select) {width:100%;min-width:0;padding:9px;border:1px solid #c0d4ce;border-radius:8px;background:white;color:var(--cp-ink);font:inherit}
+.pv-dialog form button {width:100%;margin:5px 0;white-space:normal}
+.pv-dialog small {color:#4d655f}
+.pv-tabs {display:flex;flex-wrap:wrap;gap:8px}
+.pv-tabs button {background:white;border:1px solid #bfcdc8;cursor:pointer;font-weight:600;color:#144f46;border-radius:12px;padding:8px 12px}
+.pv-tabs button[aria-pressed=true] {background:#11645d;color:white}
+.pv-calibrate,.pv-alert {background:#fff3d9;padding:14px;border-radius:12px;margin:12px 0}
+@media(max-width:960px) {.pv-layout {grid-template-columns:minmax(0,1fr);padding:14px}}
+@media(max-width:600px) {.pv-pair {grid-template-columns:minmax(0,1fr)}.pv-dialog header {padding:12px}.pv-dialog h2 {font-size:18px}}

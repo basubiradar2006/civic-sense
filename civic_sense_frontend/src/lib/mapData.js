@@ -118,3 +118,27 @@ export function inWard(point, ward) {
     const contains = ring => insideRing(ring, point.longitude, point.latitude);
     return ward.polygons.some(([outer, ...holes]) => contains(outer) && !holes.some(contains));
 }
+
+// Relative inspection demand, not a surveyed pavement condition rating.
+export function inspectionRows(points, asOf) {
+    const rows = new Map();
+    for (const point of points) {
+        const name = point.roadName?.trim();
+        if (!name || point.mergedIntoId != null ||
+            !["Pothole", "Road Damage", "Road Collapse"].includes(point.category)) continue;
+        const key = name.toLowerCase();
+        const row = rows.get(key) || { name, count: 0, open: 0, recent: 0, high: 0 };
+        row.count++;
+        if (point.status !== "RESOLVED") {
+            row.open++;
+            if (["HIGH", "CRITICAL"].includes(point.priority)) row.high++;
+        }
+        const age = asOf - Date.parse(point.createdAt);
+        if (age >= 0 && age < 90 * 86400000) row.recent++;
+        rows.set(key, row);
+    }
+    return [...rows.values()].filter(r => r.count > 1).map(r => ({
+        ...r, score: Math.min(100, r.open * 10 + r.high * 15 + r.recent * 5),
+        monthly: (r.recent / 3).toFixed(1),
+    })).sort((a,b) => b.score - a.score || b.count - a.count);
+}

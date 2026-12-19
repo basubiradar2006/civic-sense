@@ -2,7 +2,7 @@
 // Small fetch wrapper shared by every page.
 // - adds the JWT
 // - turns { message } error bodies into readable errors
-// - sends the user back to the login page on 401 / 403
+// - sends the user back to the login page on 401
 // =====================================================
 
 export const API_URL = import.meta.env.VITE_API_URL || "";
@@ -58,7 +58,7 @@ export async function api(path, { method = "GET", body, auth = true } = {}) {
         data = text;
     }
 
-    if (auth && (response.status === 401 || response.status === 403)) {
+    if (auth && response.status === 401) {
         clearSession();
         throw new AuthError("Your session has expired. Please sign in again.");
     }

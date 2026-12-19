@@ -8,21 +8,15 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
+import org.springframework.context.annotation.Profile;
+import org.springframework.beans.factory.annotation.Value;
 
-/**
- * Seeds hardcoded OFFICER and CONTRACTOR accounts on every start-up.
- * Accounts are created only if the email does not already exist,
- * so it is safe to restart the server repeatedly.
- *
- * Credentials (also documented in README.md):
- *
- *   Officer  :  officer@civicpulse.in  /  Officer@123
- *   Contractor:  contractor@civicpulse.in  /  Contractor@123
- */
 @Component
+@Profile("demo")
 public class DataSeeder implements ApplicationRunner {
 
+    @Value("${DEMO_OFFICER_PASSWORD}") private String officerPassword;
+    @Value("${DEMO_CONTRACTOR_PASSWORD}") private String contractorPassword;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
@@ -33,11 +27,12 @@ public class DataSeeder implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        seedUser("City Officer",      "officer@civicpulse.in",    "Officer@123",    Role.OFFICER);
-        seedUser("City Contractor",   "contractor@civicpulse.in", "Contractor@123", Role.CONTRACTOR);
+        seedUser("City Officer",      "officer@civicpulse.in",    officerPassword,    Role.OFFICER);
+        seedUser("City Contractor",   "contractor@civicpulse.in", contractorPassword, Role.CONTRACTOR);
     }
 
     private void seedUser(String name, String email, String rawPassword, Role role) {
+        if (rawPassword.isBlank()) throw new IllegalArgumentException("Demo passwords are required");
         if (userRepository.existsByEmail(email)) {
             return; // already seeded — skip
         }

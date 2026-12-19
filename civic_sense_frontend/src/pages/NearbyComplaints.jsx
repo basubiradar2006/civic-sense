@@ -1,3 +1,4 @@
+import Evidence from "../components/Evidence";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppHeader, Icon, SeverityBadge, StatusBadge } from "../components/ui";
@@ -22,57 +23,74 @@ function NearbyComplaints() {
     // FETCH NEARBY
     // =====================================================
 
+    const [refresh, setRefresh] = useState(0);
+    const [page, setPage] = useState(0);
     const fetchNearbyComplaints = () => {
-        const token = getToken();
-        if (!token) { navigate("/"); return; }
-
-        if (!navigator.geolocation) {
-            setError("Geolocation is not supported by your browser.");
-            setLoading(false);
-            return;
-        }
-
-        setLoading(true);
-        setError("");
-
-        navigator.geolocation.getCurrentPosition(
-            async (position) => {
-                const { latitude, longitude } = position.coords;
-                try {
-                    const res = await fetch(
-                        `${API_URL}/api/complaints/nearby?latitude=${latitude}&longitude=${longitude}&radius=${radius}`,
-                        { headers: { Authorization: `Bearer ${token}` } }
-                    );
-                    if (res.status === 401 || res.status === 403) {
-                        clearSession(); navigate("/"); return;
-                    }
-                    if (!res.ok) throw new Error("Failed to fetch nearby complaints");
-                    const data = await res.json();
-                    setComplaints(Array.isArray(data) ? data : []);
-                } catch (err) {
-                    setError("Unable to load nearby complaints.");
-                } finally {
-                    setLoading(false);
-                }
-            },
-            (locationError) => {
-                setLoading(false);
-                switch (locationError.code) {
-                    case locationError.PERMISSION_DENIED:
-                        setError("Location permission was denied. Please allow location access."); break;
-                    case locationError.POSITION_UNAVAILABLE:
-                        setError("Your current location could not be determined."); break;
-                    case locationError.TIMEOUT:
-                        setError("Location request timed out. Please try again."); break;
-                    default:
-                        setError("Unable to get your location.");
-                }
-            },
-            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-        );
+        setPage(0);
+        setRefresh(value => value + 1);
     };
 
-    useEffect(() => { fetchNearbyComplaints(); }, [radius]);
+    useEffect(() => {
+        let active = true;
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            const token = getToken();
+            if (!token) { navigate("/"); return; }
+
+            if (!navigator.geolocation) {
+                setError("Geolocation is not supported by your browser.");
+                setLoading(false);
+                return;
+            }
+
+            setLoading(true);
+            setError("");
+
+            navigator.geolocation.getCurrentPosition(
+                async (position) => {
+                    if (!active) return;
+                    const { latitude, longitude } = position.coords;
+                    try {
+                        const res = await fetch(
+                            `${API_URL}/api/complaints/nearby?latitude=${latitude}&longitude=${longitude}&radius=${radius}&page=${page}`,
+                            { signal: controller.signal, headers: { Authorization: `Bearer ${token}` } }
+                        );
+                        if (!active) return;
+                        if (res.status === 401 || res.status === 403) {
+                            clearSession(); navigate("/"); return;
+                        }
+                        if (!res.ok) throw new Error("Failed to fetch nearby complaints");
+                        const data = await res.json();
+                        if (active) setComplaints(Array.isArray(data) ? data : []);
+                    } catch {
+                        if (active) setError("Unable to load nearby complaints.");
+                    } finally {
+                        if (active) setLoading(false);
+                    }
+                },
+                (locationError) => {
+                    if (!active) return;
+                    setLoading(false);
+                    switch (locationError.code) {
+                        case locationError.PERMISSION_DENIED:
+                            setError("Location permission was denied. Please allow location access."); break;
+                        case locationError.POSITION_UNAVAILABLE:
+                            setError("Your current location could not be determined."); break;
+                        case locationError.TIMEOUT:
+                            setError("Location request timed out. Please try again."); break;
+                        default:
+                            setError("Unable to get your location.");
+                    }
+                },
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+            );
+        }, 0);
+        return () => {
+            active = false;
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [radius, navigate, refresh, page]);
 
     // =====================================================
     // LIKE
@@ -141,7 +159,7 @@ function NearbyComplaints() {
                         <select
                             id="nb-radius-sel"
                             value={radius}
-                            onChange={(e) => setRadius(Number(e.target.value))}
+                            onChange={(e) => { setPage(0); setRadius(Number(e.target.value)); }}
                         >
                             <option value={1}>1 km</option>
                             <option value={2}>2 km</option>
@@ -224,10 +242,10 @@ function NearbyComplaints() {
                                 {/* IMAGE */}
                                 <div className="nb-card-img">
                                     {complaint.mediaUrl ? (
-                                        <img
+                                        <Evidence video={complaint.mediaType === "VIDEO"} controls
                                             src={complaint.mediaUrl}
                                             alt={complaint.category || "Complaint"}
-                                            onClick={() => setSelectedImage(complaint.mediaUrl)}
+                                            onClick={() => complaint.mediaType !== "VIDEO" && setSelectedImage(complaint.mediaUrl)}
                                             onError={(e) => { e.currentTarget.style.display = "none"; }}
                                         />
                                     ) : (
@@ -299,6 +317,13 @@ function NearbyComplaints() {
                     </section>
                 )}
 
+                {!loading && !error && (page > 0 || complaints.length === 50) && (
+                    <nav aria-label="Nearby pages">
+                        <button className="cp-btn" disabled={!page} onClick={() => setPage(page - 1)}>Previous</button>
+                        <span> Page {page + 1} </span>
+                        <button className="cp-btn" disabled={complaints.length < 50} onClick={() => setPage(page + 1)}>Next</button>
+                    </nav>
+                )}
             </main>
 
             {/* IMAGE MODAL */}
@@ -318,7 +343,7 @@ function NearbyComplaints() {
                         >
                             ×
                         </button>
-                        <img src={selectedImage} alt="Complaint evidence" />
+                        <Evidence src={selectedImage} alt="Complaint evidence" />
                     </div>
                 </div>
             )}

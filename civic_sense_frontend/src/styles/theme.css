@@ -1132,3 +1132,12 @@ button.cp-stat:hover {
         font-size: 9px;
     }
 }
+
+.cp-mobile-nav {display:none}
+@media(max-width:680px) {
+    body:has(.cp-mobile-nav) {padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+    .cp-mobile-nav {display:flex;position:fixed;bottom:0;inset-inline:0;background:white;z-index:1001;
+        border-top:1px solid #dae5ea;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+    .cp-mobile-nav a {flex:1;text-align:center;padding:14px 0;color:#42586b;text-decoration:none;font-weight:600;border-radius:10px}
+    .cp-mobile-nav a[aria-current] {color:#0f655f;background:#e2f4f1}
+}

@@ -24,6 +24,14 @@ services:
   # ----------------------------------------------------------
   # Spring Boot backend + built React frontend (single image)
   # ----------------------------------------------------------
+  vision:
+    build: ./vision
+    restart: unless-stopped
+    environment:
+      YOLO_CONFIG_DIR: /tmp/yolo
+    expose:
+      - "8091"
+
   app:
     build:
       context: .
@@ -36,13 +44,16 @@ services:
       db:
         condition: service_healthy
     environment:
-      # Override the hardcoded datasource values in application.properties
-      # (OS environment variables take precedence over the file).
+      CIVIC_VISION_URL: http://vision:8091
+      CIVIC_JWT_SECRET: ${CIVIC_JWT_SECRET:-}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-default}
+      DEMO_OFFICER_PASSWORD: ${DEMO_OFFICER_PASSWORD:-}
+      DEMO_CONTRACTOR_PASSWORD: ${DEMO_CONTRACTOR_PASSWORD:-}
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-civic_sense}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-civic}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-civic_sense}
       # Timestamps are stored as local time - keep the JVM in the city's zone
-      TZ: ${TZ:-Asia/Dhaka}
+      TZ: ${TZ:-Asia/Kolkata}
       # Set to false if the server has no internet access (OpenStreetMap lookups)
       CIVIC_SEVERITY_OSM_ENABLED: ${CIVIC_SEVERITY_OSM_ENABLED:-true}
     ports:

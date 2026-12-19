@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { inPlace, parsePlaces, searchPlaces } from "../src/lib/placeSearch.js";
-import { COLORS, colorOf, filterPoints, recurringRoads, readWards, inWard, hasLocation, pinOffsets } from "../src/lib/mapData.js";
+import { COLORS, colorOf, filterPoints, inspectionRows, recurringRoads, readWards, inWard, hasLocation, pinOffsets } from "../src/lib/mapData.js";
 
 const point = { id: 7, category: "Pothole", priority: "HIGH", status: "PENDING", roadName: "College Road",
     createdAt: "2026-12-01T23:59:59", latitude: 2, longitude: 3 };
@@ -84,4 +84,12 @@ test("ward matching uses longitude first and excludes holes", () => {
     assert.ok(!inWard({...point, latitude:1.5, longitude:1.5}, ward));
     assert.ok(!inWard({...point, latitude:4}, ward));
     assert.throws(() => wards([[ring.slice(1)]]));
+});
+
+test("inspection demand excludes merged reports and distinguishes resolved and old issues", () => {
+    const [row] = inspectionRows([point, {...point,id:8,status:"RESOLVED",createdAt:"2025-01-01"},
+        {...point,id:9,mergedIntoId:7}], Date.parse("2026-12-19"));
+    assert.equal(row.score, 30);
+    assert.equal(row.monthly, "0.3");
+    assert.equal(row.count, 2);
 });

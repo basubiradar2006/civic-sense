@@ -39,6 +39,9 @@ public class AuthService {
                     "Officer accounts must be provisioned by an administrator");
         }
 
+        if (request.getEmail() != null && request.getEmail().trim().matches("(?i)contractor[1-6]@road[.]invalid")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Reserved contractor login");
+        }
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new RuntimeException(
                     "Email already registered"
@@ -87,13 +90,16 @@ public class AuthService {
             LoginRequest request
     ) {
 
-        // The login field accepts either an email address
-        // or a phone number.
+        // Resolve reserved usernames before normalizing phone digits.
         String identifier = request.getEmail() == null
                 ? ""
                 : request.getEmail().trim();
 
-        User user = (identifier.contains("@")
+        boolean contractorLogin = identifier.matches("(?i)contractor[1-6]");
+        User user = (contractorLogin
+                ? userRepository.findByEmail(identifier.toLowerCase(java.util.Locale.ROOT) + "@road.invalid")
+                        .filter(account -> account.getRole() == Role.CONTRACTOR)
+                : identifier.contains("@")
                 ? userRepository.findByEmail(identifier)
                 : userRepository.findByPhone(normalizePhone(identifier))
                         .or(() -> userRepository.findByEmail(identifier)))

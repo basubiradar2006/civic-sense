@@ -1,28 +1,61 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "../styles/theme.css";
 import "../styles/Complaint.css";
-import { supabase } from "../supabaseClient";
+import { cameraError, isVirtualCamera, placeholderFrame, preferredCamera, releaseStream,
+    requestCamera, startPreview, videoInputs } from "../lib/camera";
+import { draft } from "../lib/drafts";
+import labels from "../lib/reportLabels.json";
+import { uploadEvidence } from "../lib/upload";
 import { CATEGORIES, assessmentStatus, severityOf } from "../lib/format";
 import HazardEvidenceFields from "../components/HazardEvidenceFields";
 import { AppHeader, Icon } from "../components/ui";
 import { clearSession, getToken } from "../lib/api";
 
-const API_URL = import.meta.env.VITE_API_URL;
+import { API_URL } from "../lib/api";
+import { ToastStack } from "../components/ui";
+import { useToasts } from "../lib/useToasts";
 
 function Complaint() {
     const navigate = useNavigate();
+    const { toasts, push, dismiss } = useToasts();
+    const [progress, setProgress] = useState(0);
+    const [receipt, setReceipt] = useState(null);
+    const notify = message => push(message, "danger");
 
     const user = (() => {
         try { return JSON.parse(localStorage.getItem("user") || "null"); } catch { return null; }
     })();
 
     const videoRef         = useRef(null);
-    const canvasRef        = useRef(null);
-    const streamRef        = useRef(null);
-    const mediaRecorderRef = useRef(null);
-    const videoChunksRef   = useRef([]);
+    const sessionRef = useRef(null);
+    const [cameraStatus, setCameraStatus] = useState("");
+    const [cameraIssue, setCameraIssue] = useState("");
+    const [devices, setDevices] = useState([]);
+    const [deviceId, setDeviceId] = useState("");
+    const [activeCamera, setActiveCamera] = useState("");
+    const [step, setStep] = useState(0);
+    const phoneHelp = "Windows is showing the phone camera placeholder. Choose your laptop webcam above, or allow camera access in Link to Windows on your phone and resume the feed on your PC.";
 
+    useEffect(() => {
+        const media = navigator.mediaDevices;
+        if (!media || step !== 1) return;
+        let active = true;
+        const refresh = async () => {
+            const inputs = await videoInputs(media);
+            if (active) setDevices(inputs);
+        };
+        refresh();
+        media.addEventListener?.("devicechange", refresh);
+        return () => {
+            active = false;
+            media.removeEventListener?.("devicechange", refresh);
+        };
+    }, [step]);
+
+    const draftId = useRef(null);
+    const [language, setLanguage] = useState("English");
+    const copy = labels[language];
     const [category, setCategory]           = useState("");
     const [hazardEvidence, setHazardEvidence] = useState({});
     const [description, setDescription]     = useState("");
@@ -32,174 +65,163 @@ function Complaint() {
 
     const [photo, setPhoto]                 = useState(null);
     const [recordedVideo, setRecordedVideo] = useState(null);
-    const [isRecording, setIsRecording]     = useState(false);
+    const isRecording = cameraStatus === "recording";
 
     const [location, setLocation]           = useState(null);
     const [locationLoading, setLocationLoading] = useState(false);
 
     const [submitting, setSubmitting]       = useState(false);
 
-    // =====================================================
-    // CLEANUP ON UNMOUNT
-    // =====================================================
-
-    useEffect(() => { return () => { stopCamera(); }; }, []);
-
-    // =====================================================
-    // CAMERA — PHOTO
-    // =====================================================
-
-    const openCamera = async () => {
-        try {
-            stopCamera();
-            const stream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: { ideal: "environment" } },
-                audio: false,
-            });
-            streamRef.current = stream;
-            setCameraMode("PHOTO");
-            setShowCamera(true);
-            setTimeout(() => {
-                if (videoRef.current) {
-                    videoRef.current.srcObject = stream;
-                    videoRef.current.play().catch(console.error);
-                }
-            }, 100);
-        } catch {
-            alert("Camera access denied or camera is not available. Please allow camera permission.");
-        }
-    };
-
-    // =====================================================
-    // CAMERA — VIDEO RECORDING
-    // =====================================================
-
-    const startVideoRecording = async () => {
-        try {
-            stopCamera();
-            const stream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: { ideal: "environment" } },
-                audio: true,
-            });
-            streamRef.current = stream;
-            setCameraMode("VIDEO");
-            setShowCamera(true);
-            setIsRecording(true);
-            setTimeout(() => {
-                if (videoRef.current) {
-                    videoRef.current.srcObject = stream;
-                    videoRef.current.play().catch(console.error);
-                }
-            }, 100);
-
-            videoChunksRef.current = [];
-            let opts = {};
-            if (MediaRecorder.isTypeSupported("video/webm;codecs=vp9"))
-                opts.mimeType = "video/webm;codecs=vp9";
-            else if (MediaRecorder.isTypeSupported("video/webm;codecs=vp8"))
-                opts.mimeType = "video/webm;codecs=vp8";
-            else if (MediaRecorder.isTypeSupported("video/webm"))
-                opts.mimeType = "video/webm";
-
-            const recorder = new MediaRecorder(stream, opts);
-            mediaRecorderRef.current = recorder;
-
-            recorder.ondataavailable = (e) => {
-                if (e.data && e.data.size > 0) videoChunksRef.current.push(e.data);
-            };
-
-            recorder.onstop = () => {
-                const mimeType = recorder.mimeType || "video/webm";
-                const blob = new Blob(videoChunksRef.current, { type: mimeType });
-                if (blob.size === 0) {
-                    alert("Video recording failed. Please try again.");
-                    stream.getTracks().forEach(t => t.stop());
-                    streamRef.current = null;
-                    setIsRecording(false);
-                    setShowCamera(false);
-                    return;
-                }
-                const ext = mimeType.includes("mp4") ? "mp4" : "webm";
-                const file = new File([blob], `evidence-${Date.now()}.${ext}`, { type: mimeType });
-                const url  = URL.createObjectURL(blob);
-                setRecordedVideo({ file, url, capturedAt: new Date().toISOString() });
-                stream.getTracks().forEach(t => t.stop());
-                streamRef.current = null;
-                setShowCamera(false);
-                setIsRecording(false);
-                getLocation();
-            };
-
-            recorder.onerror = () => { alert("Video recording failed."); stopCamera(); setIsRecording(false); setShowCamera(false); };
-            recorder.start(1000);
-        } catch {
-            setIsRecording(false);
-            setShowCamera(false);
-            alert("Unable to access camera and microphone. Please allow permissions.");
-        }
-    };
-
-    const stopVideoRecording = () => {
-        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive")
-            mediaRecorderRef.current.stop();
-    };
-
-    const stopCamera = () => {
-        if (streamRef.current) {
-            streamRef.current.getTracks().forEach(t => t.stop());
-            streamRef.current = null;
-        }
-        if (videoRef.current) videoRef.current.srcObject = null;
-    };
-
-    // =====================================================
-    // CAPTURE PHOTO
-    // =====================================================
-
-    const capturePhoto = () => {
-        const video  = videoRef.current;
-        const canvas = canvasRef.current;
-        if (!video || !canvas) return;
-        if (!video.videoWidth || !video.videoHeight) {
-            alert("Camera is not ready yet. Please wait.");
-            return;
-        }
-        canvas.width  = video.videoWidth;
-        canvas.height = video.videoHeight;
-        canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-        const capturedAt = new Date().toISOString();
-        canvas.toBlob((blob) => {
-            if (!blob) { alert("Failed to capture photo."); return; }
-            const file = new File([blob], `evidence-${Date.now()}.jpg`, { type: "image/jpeg" });
-            const url  = URL.createObjectURL(blob);
-            setPhoto({ file, url, capturedAt });
-            stopCamera();
-            setShowCamera(false);
-            setCameraMode(null);
-            getLocation();
-        }, "image/jpeg", 0.9);
-    };
+    useEffect(() => () => sessionRef.current?.abort(), []);
 
     const cancelCamera = () => {
-        if (isRecording && mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive")
-            mediaRecorderRef.current.stop();
-        stopCamera();
+        sessionRef.current?.abort();
+        sessionRef.current = null;
+        setActiveCamera("");
+        setCameraStatus("");
         setShowCamera(false);
         setCameraMode(null);
-        setIsRecording(false);
-        videoChunksRef.current = [];
-        mediaRecorderRef.current = null;
     };
 
-    const retakePhoto = () => { if (photo?.url) URL.revokeObjectURL(photo.url); setPhoto(null); openCamera(); };
-    const retakeVideo = () => { if (recordedVideo?.url) URL.revokeObjectURL(recordedVideo.url); setRecordedVideo(null); startVideoRecording(); };
+    const failCamera = message => {
+        cancelCamera();
+        setCameraIssue(message);
+    };
+
+    const beginRecording = (stream, signal) => {
+        const mimeType = ["video/webm;codecs=vp8", "video/webm", "video/mp4"]
+            .find(type => MediaRecorder.isTypeSupported?.(type));
+        const recorder = new MediaRecorder(stream, mimeType ? {mimeType} : {});
+        sessionRef.current.recorder = recorder;
+        const chunks = [];
+        signal.addEventListener("abort", () => {
+            recorder.onstop = recorder.ondataavailable = recorder.onerror = null;
+            if (recorder.state !== "inactive") recorder.stop();
+        });
+        recorder.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
+        recorder.onerror = () => failCamera("Video recording failed. Try a photo instead.");
+        recorder.onstop = () => {
+            if (signal.aborted) return;
+            const type = recorder.mimeType || chunks[0]?.type || "video/webm";
+            const ext = type.includes("mp4") ? "mp4" : "webm";
+            const file = new File(chunks, "evidence-"+Date.now()+"."+ext, {type});
+            if (!file.size) return failCamera("No video was recorded. Please retry.");
+            setRecordedVideo({file, url:URL.createObjectURL(file), capturedAt:new Date().toISOString()});
+            cancelCamera();
+            getLocation();
+        };
+        recorder.start(1000);
+        setCameraStatus("recording");
+    };
+
+    const startCamera = async (mode, selectedDevice = deviceId) => {
+        sessionRef.current?.abort();
+        setCameraIssue("");
+        if (!window.isSecureContext) return failCamera("Open this page over HTTPS or localhost to use the camera.");
+        const devicesApi = navigator.mediaDevices;
+        if (!devicesApi?.getUserMedia) return failCamera("Camera access is unavailable. Open the page in a regular browser.");
+        if (mode === "VIDEO" && !window.MediaRecorder) return failCamera("This browser only supports photo capture.");
+        const session = new AbortController();
+        sessionRef.current = session;
+        const {signal} = session;
+        setActiveCamera("");
+        setCameraStatus("opening");
+        setCameraMode(mode);
+        setShowCamera(true);
+        try {
+            const firstChoice = selectedDevice || preferredCamera(devices);
+            let stream = await requestCamera(devicesApi, mode === "VIDEO", firstChoice, signal);
+            if (!stream || signal.aborted) return releaseStream(stream);
+            const inputs = await videoInputs(devicesApi);
+            if (signal.aborted) return releaseStream(stream);
+            setDevices(inputs);
+            const firstTrack = stream.getVideoTracks()[0];
+            const fallback = preferredCamera(inputs);
+            if (!selectedDevice && fallback && isVirtualCamera(firstTrack?.label || inputs.find(d=>d.deviceId===firstTrack?.getSettings?.().deviceId)?.label) &&
+                fallback !== firstTrack?.getSettings?.().deviceId) {
+                releaseStream(stream);
+                stream = await requestCamera(devicesApi, mode === "VIDEO", fallback, signal);
+            }
+            if (!stream || signal.aborted) return releaseStream(stream);
+            const video = videoRef.current;
+            signal.addEventListener("abort", () => {
+                if (video?.srcObject === stream) video.srcObject = null;
+                releaseStream(stream);
+            });
+            const track = stream.getVideoTracks()[0];
+            if (!track || track.readyState === "ended") return failCamera("Camera disconnected. Please retry.");
+            track.addEventListener("ended", () => failCamera("Camera disconnected. Please retry."), {signal});
+            setActiveCamera(track.label || "Camera");
+            await startPreview(video,stream,signal);
+            if (signal.aborted) return;
+            if (placeholderFrame(video)) {
+                setCameraIssue(phoneHelp);
+                setCameraStatus("waiting");
+                while (!signal.aborted && placeholderFrame(video)) {
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                }
+                if (signal.aborted) return;
+                setCameraIssue("");
+            }
+            if (mode === "PHOTO") setCameraStatus("ready");
+            else {
+                if (!stream.getAudioTracks().length) push("Microphone unavailable. Recording without sound.","info");
+                beginRecording(stream,signal);
+            }
+        } catch (error) {
+            if (!signal.aborted) {
+                setDeviceId("");
+                failCamera(cameraError(error));
+            }
+        }
+    };
+
+    const openCamera = () => startCamera("PHOTO");
+    const startVideoRecording = () => startCamera("VIDEO");
+    const stopVideoRecording = () => {
+        const recorder = sessionRef.current?.recorder;
+        if (recorder?.state === "recording") {
+            setCameraStatus("saving");
+            recorder.stop();
+        }
+    };
+
+    const capturePhoto = () => {
+        const video = videoRef.current;
+        const signal = sessionRef.current?.signal;
+        if (!signal || signal.aborted || cameraStatus !== "ready" || video.readyState < 2 ||
+            !video.videoWidth || !video.videoHeight) return notify("Waiting for the camera. Try again in a moment.");
+        setCameraStatus("saving");
+        const canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const capturedAt = new Date().toISOString();
+        canvas.getContext("2d").drawImage(video,0,0,canvas.width,canvas.height);
+        if (placeholderFrame(canvas)) {
+            setCameraStatus("ready");
+            setCameraIssue(phoneHelp);
+            return;
+        }
+        setCameraIssue("");
+        canvas.toBlob(blob => {
+            if (signal.aborted) return;
+            if (!blob) return failCamera("Could not capture the photo. Please retry.");
+            const file = new File([blob],"evidence-"+Date.now()+".jpg",{type:"image/jpeg"});
+            setPhoto({file, url:URL.createObjectURL(file), capturedAt});
+            cancelCamera();
+            getLocation();
+        },"image/jpeg",0.9);
+    };
+
+    const retakePhoto = () => { setPhoto(null); openCamera(); };
+    const retakeVideo = () => { setRecordedVideo(null); startVideoRecording(); };
 
     // =====================================================
     // LOCATION
     // =====================================================
 
     const getLocation = () => {
-        if (!navigator.geolocation) { alert("Geolocation is not supported by this browser."); return; }
+        if (!navigator.geolocation) { notify("Geolocation is not supported by this browser."); return; }
         setLocationLoading(true);
         navigator.geolocation.getCurrentPosition(
             async (pos) => {
@@ -218,7 +240,7 @@ function Complaint() {
                 }
                 setLocationLoading(false);
             },
-            () => { setLocationLoading(false); alert("Unable to get your location. Please allow location permission."); },
+            () => { setLocationLoading(false); notify("Unable to get your location. Please allow location permission."); },
             { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
         );
     };
@@ -227,38 +249,60 @@ function Complaint() {
     // SUBMIT
     // =====================================================
 
+    const manageDraft = async action => {
+        try {
+            const key = action === "save" ? crypto.randomUUID() : null;
+            const saved = await draft(user?.id, action, {
+                draftId: key,
+                category, description, hazardEvidence, location: locationLoading ? null : location,
+                photo, recordedVideo,
+            });
+            draftId.current = key;
+            if (action === "get") {
+                draftId.current = saved?.draftId;
+                if (!saved) return notify("No draft saved on this device.");
+                const restore = media => media && {...media, url: URL.createObjectURL(media.file)};
+                setCategory(saved.category);
+                setDescription(saved.description);
+                setHazardEvidence(saved.hazardEvidence);
+                setLocation(saved.location);
+                setPhoto(restore(saved.photo));
+                setRecordedVideo(restore(saved.recordedVideo));
+                setStep(0);
+            }
+            push(action === "delete" ? "Draft removed." : action === "save" ? "Draft saved on this device." : "Draft restored.", "success");
+        } catch { notify("Could not access the draft. Check your sign-in and available space."); }
+    };
+
+    useEffect(() => () => {
+        if (photo) URL.revokeObjectURL(photo.url);
+        if (recordedVideo) URL.revokeObjectURL(recordedVideo.url);
+    }, [photo, recordedVideo]);
+
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (!category)                             { alert("Please select a category."); return; }
-        if (!description.trim())                   { alert("Please enter a description."); return; }
-        if (!photo && !recordedVideo)              { alert("Please capture a photo or record a video."); return; }
-        if (photo && recordedVideo)                { alert("Please select either photo or video evidence."); return; }
-        if (!location)                             { alert("Please capture your location."); return; }
+        if (!category)                             { notify("Please select a category."); return; }
+        if (!description.trim())                   { notify("Please enter a description."); return; }
+        if (!step) { setStep(1); return; }
+        if (!photo && !recordedVideo)              { notify("Please capture a photo or record a video."); return; }
+        if (photo && recordedVideo)                { notify("Please select either photo or video evidence."); return; }
+        if (!location)                             { notify("Please capture your location."); return; }
         if (!location.address || location.address === "Finding address…") {
-            alert("Please wait until the address is detected."); return;
+            notify("Please wait until the address is detected."); return;
         }
 
         const token = getToken();
-        if (!token) { alert("Please login again."); return; }
+        if (!token) { notify("Please login again."); return; }
 
         setSubmitting(true);
 
         try {
             const mediaFile = photo?.file || recordedVideo?.file;
             const mediaType = photo ? "PHOTO" : "VIDEO";
-            if (!mediaFile) { alert("Evidence file not found."); return; }
+            if (!mediaFile) { notify("Evidence file not found."); return; }
 
-            const fileName = `${mediaType.toLowerCase()}-${Date.now()}-${mediaFile.name}`;
-            const filePath = `complaints/${fileName}`;
-
-            const { error: uploadError } = await supabase.storage
-                .from("evidence")
-                .upload(filePath, mediaFile, { contentType: mediaFile.type, upsert: false });
-
-            if (uploadError) { alert("Failed to upload evidence."); return; }
-
-            const { data: urlData } = supabase.storage.from("evidence").getPublicUrl(filePath);
-            const mediaUrl = urlData.publicUrl;
+            setProgress(0);
+            const mediaUrl = await uploadEvidence(mediaFile, setProgress);
 
             const complaint = {
                 category,
@@ -288,17 +332,10 @@ function Complaint() {
             const status   = assessmentStatus(saved.severityAssessment);
             const msg      = priority === "UNASSESSED" ? status : `${priority} priority · ${status}`;
 
-            if (saved.submissionResult === "ALREADY_REPORTED") {
-                alert(`You have already reported this issue (${code}).\nWe'll keep you updated on its progress.`);
-            } else if (saved.submissionResult === "MERGED") {
-                alert(`Your report was added to an existing nearby issue.\nReference: ${code}\n${msg}`);
-            } else {
-                alert(`Complaint submitted successfully!\nComplaint ID: ${code}\n${msg}`);
-            }
-
-            navigate("/citizen");
-        } catch {
-            alert("Failed to submit complaint.");
+            if (draftId.current) draft(user?.id, "submitted", draftId.current).catch(() => notify("Remove the stored draft manually."));
+            setReceipt({ code, msg, result: saved.submissionResult, id: saved.id });
+        } catch (error) {
+            notify(error.message || "Could not submit. Your report is still here. Please retry.");
         } finally {
             setSubmitting(false);
         }
@@ -315,6 +352,7 @@ function Complaint() {
     return (
         <div className="cp-complaint-page cp-app">
 
+            <ToastStack toasts={toasts} onDismiss={dismiss} />
             {/* HEADER */}
             <AppHeader role="CITIZEN" user={user} live="offline" onLogout={handleLogout}>
                 <button
@@ -332,16 +370,24 @@ function Complaint() {
                 {/* HERO */}
                 <div className="cp-complaint-hero">
                     <div className="cp-eyebrow">New Report</div>
-                    <h1>Report a Civic Issue</h1>
-                    <p>Attach photo or video evidence with GPS so officers can act fast.</p>
+                    <h1>{copy[0]}</h1>
+                    <select aria-label="Language" className="cp-select" value={language} onChange={e => setLanguage(e.target.value)}>
+                        {Object.keys(labels).map(name => <option key={name}>{name}</option>)}
+                    </select>
                 </div>
 
-                <form onSubmit={handleSubmit}>
+                {receipt ? <section className="cp-complaint-card" role="status">
+                    <h2>{receipt.result === "MERGED" ? "Added to an existing issue" :
+                        receipt.result === "ALREADY_REPORTED" ? "Already reported" : "Report submitted"}</h2>
+                    <strong>{receipt.code}</strong><p>{receipt.msg}</p>
+                    <button className="cp-btn cp-btn-primary" onClick={() => navigate("/report/" + receipt.id)}>Track report</button>
+                </section> : <form onSubmit={handleSubmit}>
                     <div className="cp-complaint-card">
 
-                        {/* ── CATEGORY ── */}
+                        <p className="cp-eyebrow">{step + 1} / 2 &nbsp; {copy[step+1]}</p>
+                        <div hidden={step !== 0}>
                         <div className="cp-field">
-                            <label htmlFor="cp-category">Complaint Category</label>
+                            <label htmlFor="cp-category">{copy[3]}</label>
                             <select
                                 id="cp-category"
                                 className="cp-complaint-select"
@@ -367,7 +413,7 @@ function Complaint() {
 
                         {/* ── DESCRIPTION ── */}
                         <div className="cp-field">
-                            <label htmlFor="cp-desc">Description</label>
+                            <label htmlFor="cp-desc">{copy[4]}</label>
                             <textarea
                                 id="cp-desc"
                                 className="cp-complaint-textarea"
@@ -383,9 +429,11 @@ function Complaint() {
 
                         <hr className="cp-section-divider" />
 
-                        {/* ── LOCATION ── */}
+                        </div>
+                        <div hidden={step !== 1}>
+                        <button className="cp-btn cp-btn-ghost" type="button" disabled={submitting || showCamera} onClick={() => setStep(0)}>{copy[5]} / {category}</button>
                         <div className="cp-field">
-                            <label>Complaint Location</label>
+                            <label>{copy[6]}</label>
                             <div className={`cp-loc-box ${location ? "cp-loc-ok" : ""}`}>
                                 <div className="cp-loc-info">
                                     <span className="cp-loc-icon">
@@ -429,10 +477,29 @@ function Complaint() {
 
                         {/* ── EVIDENCE ── */}
                         <div className="cp-field">
-                            <label>Evidence</label>
+                            <label>{copy[7]}</label>
                             <span className="cp-hint">
                                 Capture a photo or record a short video directly with your device camera.
                             </span>
+
+                            {!hasMedia && devices.length > 0 && (
+                                <label className="cp-camera-choice">
+                                    Choose camera
+                                    <select value={deviceId} disabled={isRecording || cameraStatus === "saving"}
+                                        onChange={e => {
+                                            const id = e.target.value;
+                                            setDeviceId(id);
+                                            setCameraIssue("");
+                                            if (showCamera) startCamera(cameraMode,id);
+                                        }}>
+                                        <option value="">Automatic{preferredCamera(devices) ? " - physical webcam" : ""}</option>
+                                        {devices.map((d,i) => <option key={d.deviceId} value={d.deviceId}>
+                                            {d.label || "Camera "+(i+1)}
+                                        </option>)}
+                                    </select>
+                                    {showCamera && activeCamera && <small>Using {activeCamera}</small>}
+                                </label>
+                            )}
 
                             {/* PICK PHOTO / VIDEO */}
                             {!hasMedia && !showCamera && (
@@ -450,9 +517,9 @@ function Complaint() {
                                 </div>
                             )}
 
-                            {/* CAMERA FEED */}
-                            {showCamera && (
-                                <div className="cp-camera-wrap">
+                            {cameraIssue && <p role="alert" className="cp-camera-error">{cameraIssue}</p>}
+                            {/* Keep the video mounted so even a fast permission grant has an attachment target. */}
+                                <div className="cp-camera-wrap" hidden={!showCamera}>
                                     <video
                                         ref={videoRef}
                                         autoPlay
@@ -460,6 +527,8 @@ function Complaint() {
                                         muted
                                         className="cp-camera-feed"
                                     />
+                                    {cameraStatus === "opening" && <p role="status">Starting camera...</p>}
+                                    {cameraStatus === "saving" && <p role="status">Saving capture...</p>}
                                     {cameraMode === "VIDEO" && isRecording && (
                                         <div className="cp-recording-badge">
                                             <span className="cp-recording-dot" />
@@ -468,7 +537,7 @@ function Complaint() {
                                     )}
                                     <div className="cp-camera-controls">
                                         {cameraMode === "PHOTO" && (
-                                            <button type="button" className="cp-capture-btn" onClick={capturePhoto}>
+                                            <button type="button" className="cp-capture-btn" onClick={capturePhoto} disabled={cameraStatus !== "ready"}>
                                                 <Icon name="camera" size={16} /> Capture
                                             </button>
                                         )}
@@ -482,7 +551,6 @@ function Complaint() {
                                         </button>
                                     </div>
                                 </div>
-                            )}
 
                             {/* PHOTO PREVIEW */}
                             {photo && (
@@ -535,25 +603,31 @@ function Complaint() {
                                 </div>
                             )}
 
-                            {/* Hidden canvas for photo capture */}
-                            <canvas ref={canvasRef} style={{ display: "none" }} />
                         </div>
 
-                        {/* ── SUBMIT ── */}
+                        </div>
+                        <div className="cp-draft-actions">
+                            <button type="button" disabled={submitting || showCamera} onClick={() => manageDraft("save")}>{copy[8]}</button>
+                            {!step && <>
+                                <button type="button" disabled={!!(category || description || hasMedia || location)} onClick={() => manageDraft("get")}>{copy[9]}</button>
+                                <button type="button" onClick={() => manageDraft("delete")}>{copy[10]}</button>
+                            </>}
+                        </div>
+                        <p className="cp-hint">{copy[11]}</p>
                         <button
                             type="submit"
                             className="cp-submit-btn"
-                            disabled={submitting}
+                            disabled={submitting || showCamera || locationLoading}
                         >
                             {submitting ? (
-                                <><span className="lg-spinner" /> Submitting…</>
+                                <><span className="lg-spinner" /> {progress < 100 ? "Uploading " + progress + "%" : "Saving report..."}</>
                             ) : (
-                                <><Icon name="bolt" size={16} /> Submit Complaint</>
+                                <><Icon name="bolt" size={16} /> {step ? copy[12] : copy[13]}</>
                             )}
                         </button>
 
                     </div>
-                </form>
+                </form>}
 
             </main>
         </div>

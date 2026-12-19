@@ -17,3 +17,6 @@
 # Docker files themselves
 Dockerfile
 docker-compose.yml
+
+.local-data
+**/.env*

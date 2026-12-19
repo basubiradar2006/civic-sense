@@ -25,7 +25,7 @@ function Login() {
         setLoading(true);
 
         try {
-            // The backend accepts an email OR a phone number in "email"
+            // The backend accepts a username, email or phone number in "email"
             const data = await api("/api/auth/login", {
                 method: "POST",
                 auth: false,
@@ -111,13 +111,13 @@ function Login() {
 
                         <form className="lg-form" onSubmit={handleLogin} noValidate>
                             <label className="lg-field">
-                                <span>Email or Phone Number</span>
+                                <span>Username, email or phone</span>
                                 <div className="lg-input">
                                     <Icon name="users" size={17} />
                                     <input
                                         type="text"
                                         inputMode="email"
-                                        placeholder="you@example.com or +8801…"
+                                        placeholder="Username, email or phone"
                                         value={identifier}
                                         onChange={(e) => setIdentifier(e.target.value)}
                                         autoComplete="username"

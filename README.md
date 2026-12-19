@@ -1,5 +1,12 @@
 # CivicPulse — Civic Complaint & Accountability Platform
 
+### Officer pothole review
+
+For a Pothole or Road Damage complaint, choose **Review potholes with YOLO**.
+The officer can inspect masks, calibrate the photograph, approve severity inputs,
+request a site inspection and check contractor photos. See [setup and testing](vision/README.md).
+Local development uses the separate vision/start.ps1 process. Compose builds the service automatically.
+
 ### City map
 
 Choose **City map** after signing in or open `/map`. The map fits all matching
@@ -35,27 +42,17 @@ HTTPS or localhost. The map does not save the device position.
 
 ---
 
-## 🔑 Login Credentials
+## Accounts
 
-> These accounts are **automatically seeded** when the backend starts. Use them to sign in straight away.
+For local demos only, set SPRING_PROFILES_ACTIVE=demo and supply DEMO_OFFICER_PASSWORD
+and DEMO_CONTRACTOR_PASSWORD. The demo logins are officer@civicpulse.in and
+contractor@civicpulse.in. Existing accounts are never reset. Rotate previously
+published credentials, including database credentials, before deployment.
 
-### Officer (pre-provisioned)
-
-| Field    | Value                      |
-|----------|----------------------------|
-| Email    | `officer@civicpulse.in`    |
-| Password | `Officer@123`              |
-| Role     | `OFFICER`                  |
-| Dashboard | `/officer`                |
-
-### Contractor (pre-provisioned)
-
-| Field    | Value                         |
-|----------|-------------------------------|
-| Email    | `contractor@civicpulse.in`    |
-| Password | `Contractor@123`              |
-| Role     | `CONTRACTOR`                  |
-| Dashboard | `/contractor`                |
+Use SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME and SPRING_DATASOURCE_PASSWORD
+or an ignored .local-data/database.properties file with spring.datasource.* settings.
+Set CIVIC_JWT_SECRET to a random secret of at least 32 bytes shared by all instances.
+Without it a random key is generated at startup and restarting invalidates sessions.
 
 ### Citizen (self-register)
 
@@ -78,7 +75,7 @@ Example test citizen (register on the app):
 | | |
 |---|---|
 | **Backend** | Spring Boot 4 · Java 17 · Spring Security + JWT · Spring Data JPA · PostgreSQL (Supabase) |
-| **Frontend** | React 19 · Vite · React Router 7 · Supabase Storage (media) |
+| **Frontend** | React 19 · Vite · React Router 7 |
 | **Real-time** | Server-Sent Events (`/api/stream`) — no extra infrastructure |
 | **Maps / context** | Locally indexed OpenStreetMap roads and precomputed network access |
 | **Deploy** | Docker multi-stage image (`Dockerfile`, `docker-compose.yml`, see `DOCKER.md`) |
@@ -147,12 +144,12 @@ flowchart LR
     end
 
     DB[(PostgreSQL)]
-    ST[(Supabase Storage<br/>photos / videos)]
+    ST[(PostgreSQL evidence<br/>photos / videos)]
     OSM[(Belagavi road index<br/>Offline OSM import)]
 
     C & O & K -- REST + JWT --> API
     C & O & K -- EventSource /api/stream --> RT
-    C & K -- upload media --> ST
+    API -- store media --> ST
     API --> CS --> SS --> LC
     LC -- periodic local reload --> OSM
     CS & SS --> DB
@@ -162,7 +159,7 @@ flowchart LR
 
 **Request flow for a new report**
 
-1. Citizen uploads media to Supabase Storage and sends `POST /api/complaints` with category, optional hazard evidence, GPS, address, and media URL.
+1. Citizen uploads media to the authenticated POST /api/evidence endpoint and sends `POST /api/complaints` with category, optional hazard evidence, GPS, address, and the returned evidence reference.
 2. `ComplaintService.create` looks for an **open complaint of the same category within ~35 m**.
    - Found → saved as a *child report* (`mergedIntoId`), master `reportCount + 1`, severity re-scored.
    - Not found → saved as a new master with a local severity assessment.
@@ -246,7 +243,7 @@ COMPLETED/RESOLVED) with the **same category** within the merge radius.
 
 ## 6. API reference
 
-All endpoints except `/api/auth/*` expect `Authorization: Bearer <JWT>`.
+Except login, registration, the token-authenticated event stream and signed content downloads, API endpoints expect `Authorization: Bearer <JWT>`.
 
 | Method | Path | Who | Description |
 |---|---|---|---|
@@ -283,7 +280,7 @@ Business-rule errors return `400 {"message": "..."}` (`ApiExceptionHandler`).
 ## 7. Running the project
 
 ### Prerequisites
-Java 17+, Node 20+, a PostgreSQL database (local Docker or Supabase), a Supabase project with a public storage bucket named `evidence`.
+Java 17+, Node 22.16+, and PostgreSQL. See [deployment and upgrades](UPGRADE.md).
 
 ### Backend
 
@@ -304,8 +301,6 @@ cd civic_sense_frontend
 npm install
 # .env
 #   VITE_API_URL=http://localhost:8085
-#   VITE_SUPABASE_URL=...
-#   VITE_SUPABASE_ANON_KEY=...
 npm run dev                     # http://localhost:5173
 ```
 
@@ -435,11 +430,6 @@ Priority: P0 must, P1 should, P2 could.
 
 ## 13. Known issues & security to-dos
 
-These were found while upgrading and should be fixed **before any public deployment** (see BE-01…BE-04):
-
-1. **Secrets are committed**: the Supabase Postgres password is in `application.properties` and the Supabase anon key in `civic_sense_frontend/.env`. Move them to environment variables and rotate the password.
-2. **No authorization rules**: `SecurityConfig` uses `anyRequest().permitAll()`; the JWT only identifies the user. Any logged-in user can call officer endpoints.
-3. **Self-service role choice**: `/api/auth/register` accepts any role.
-4. **Entity JSON exposure**: complaint responses include the reporter's name and email. The password hash is now hidden (`@JsonIgnore`), but DTOs are the proper fix.
-5. **Timestamps** are `LocalDateTime` (server local time). Run the backend in the city's time zone (`TZ`) or migrate to `Instant`/`OffsetDateTime`.
-6. OpenStreetMap's public Overpass API is rate-limited (fair use). Results are cached per ~11 m cell; for production, host an Overpass instance or switch provider.
+1. Rotate all previously committed credentials and migrate any legacy public media. See [upgrade notes](UPGRADE.md).
+2. **Timestamps** are `LocalDateTime` (server local time). Run the backend in the city's time zone (`TZ`) or migrate to `Instant`/`OffsetDateTime`.
+3. OpenStreetMap's public Overpass API is rate-limited (fair use). Results are cached per ~11 m cell; for production, host an Overpass instance or switch provider.

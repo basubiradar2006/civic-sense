@@ -1,21 +1,21 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { lazy, Suspense } from "react";
 
-import Login from "./pages/Login";
-import Register from "./pages/Register";
-import Citizen from "./pages/Citizen";
-import Officer from "./pages/Officer";
-import Contractor from "./pages/Contractor";
-import Complaint from "./pages/Complaint";
-import NearbyComplaints from "./pages/NearbyComplaints";
-import ReportDetails from "./pages/ReportDetails";
+const Login = lazy(() => import("./pages/Login"));
+const Register = lazy(() => import("./pages/Register"));
+const Citizen = lazy(() => import("./pages/Citizen"));
+const Officer = lazy(() => import("./pages/Officer"));
+const Contractor = lazy(() => import("./pages/Contractor"));
+const Complaint = lazy(() => import("./pages/Complaint"));
+const NearbyComplaints = lazy(() => import("./pages/NearbyComplaints"));
+const ReportDetails = lazy(() => import("./pages/ReportDetails"));
 
 const CityMap = lazy(() => import("./pages/CityMap"));
 
 function App() {
     return (
         <BrowserRouter>
-            <Routes>
+            <Suspense fallback={<p role="status">Loading...</p>}><Routes>
 
                 <Route path="/" element={<Login />} />
 
@@ -39,7 +39,7 @@ function App() {
                     element={<ReportDetails />}
                 />
 
-            </Routes>
+            </Routes></Suspense>
         </BrowserRouter>
     );
 }

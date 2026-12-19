@@ -1,3 +1,5 @@
+import RepairHistory from "../components/RepairHistory";
+import Evidence from "../components/Evidence";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { SeverityBadge, SeverityBreakdown } from "../components/ui";
@@ -296,7 +298,7 @@ function ReportDetails() {
 
                     {complaint.mediaUrl ? (
 
-                        <img
+                        <Evidence video={complaint.mediaType === "VIDEO"} controls style={{maxWidth:"100%"}}
                             src={
                                 complaint.mediaUrl
                             }
@@ -304,7 +306,7 @@ function ReportDetails() {
                                 complaint.category ||
                                 "Complaint"
                             }
-                            onClick={() =>
+                            onClick={() => complaint.mediaType !== "VIDEO" &&
                                 setSelectedImage(
                                     complaint.mediaUrl
                                 )
@@ -483,6 +485,7 @@ function ReportDetails() {
                 WORK PHOTOS
             ====================================== */}
 
+            <RepairHistory key={complaint.id} report={complaint} photos={workPhotos} />
             <section className="work-photos-section">
 
                 <div className="work-photos-header">
@@ -602,7 +605,7 @@ function ReportDetails() {
 
                                         <div className="work-photo-image-wrapper">
 
-                                            <img
+                                            <Evidence
                                                 src={
                                                     photo.photoUrl
                                                 }
@@ -699,7 +702,7 @@ function ReportDetails() {
                             ×
                         </button>
 
-                        <img
+                        <Evidence
                             src={
                                 selectedImage
                             }

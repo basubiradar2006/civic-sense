@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import "./ComplaintLike.css";
 
-const API_URL = import.meta.env.VITE_API_URL;
+const API_URL = import.meta.env.VITE_API_URL || "";
 
-function ComplaintLike({
+function ComplaintLike(props) {
+    return <LikeButton key={[props.complaintId, props.initialLikeCount, props.initialLiked].join("-")} {...props} />;
+}
+
+function LikeButton({
     complaintId,
     initialLikeCount = 0,
     initialLiked = false,
@@ -61,25 +65,6 @@ function ComplaintLike({
     const isCitizen =
         role === "CITIZEN";
 
-    // ============================================
-    // UPDATE STATE WHEN PROPS CHANGE
-    // ============================================
-
-    useEffect(() => {
-        setLikeCount(
-            Number(initialLikeCount) || 0
-        );
-
-        setLiked(
-            initialLiked === true
-        );
-    }, [
-        complaintId,
-        initialLikeCount,
-        initialLiked,
-    ]);
-
-    // ============================================
     // LIKE / UNLIKE
     // ============================================
 

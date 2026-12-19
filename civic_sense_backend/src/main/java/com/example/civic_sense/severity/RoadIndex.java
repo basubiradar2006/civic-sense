@@ -25,6 +25,17 @@ public final class RoadIndex {
     private static final double CANDIDATE_METERS = 75;
     private static final String HEADER =
             "id\tway\tname\tclass\tlat1\tlon1\tlat2\tlon2\tconnectivity\tessential\tconfidence\tupdated";
+    private Map<String, RoadContract> contracts = RoadContract.loadDemo();
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void configureContracts(@Value("${civic.demo-road-contracts:true}") boolean enabled) {
+        if (!enabled) contracts = Map.of();
+    }
+
+    public RoadContract contractFor(String way) {
+        return way == null ? null : contracts.get(way);
+    }
+
     private final Path configuredPath;
     private final boolean autoDiscover;
     private final SeverityRules rules;
@@ -71,7 +82,8 @@ public final class RoadIndex {
         if ("UNMATCHED".equals(correctedRoadId)) return new Match("OFFICER_UNMATCHED", null);
         if (correctedRoadId != null) {
             Road corrected = index.roads.get(correctedRoadId);
-            return new Match(corrected == null ? "CORRECTION_UNAVAILABLE" : "OFFICER_MATCHED", corrected);
+            return new Match(corrected == null ? "CORRECTION_UNAVAILABLE" : "OFFICER_MATCHED", corrected,
+                    corrected == null ? null : contractFor(corrected.way()));
         }
         if (!valid(lat, lon)) return new Match("MISSING_GPS", null);
         if (index.roads.isEmpty()) return new Match("INDEX_UNAVAILABLE", null);
@@ -88,10 +100,39 @@ public final class RoadIndex {
                 && candidate.distanceMeters() - best.distanceMeters() <= uncertainty)) {
             return new Match("AMBIGUOUS_ROAD", null);
         }
-        return new Match("MATCHED", best.road());
+        return new Match("MATCHED", best.road(), contractFor(dispatchWay(candidates, accuracy)));
     }
 
-    private static boolean sameRoad(Road a, Road b) {
+    // Dispatch must distinguish parallel ways even when their street names match.
+    public String dispatchWay(Double lat, Double lon, Double accuracy, String correction) {
+        if (correction != null) {
+            Road road = snapshot.roads.get(correction);
+            return road == null ? null : road.way();
+        }
+        if (!valid(lat, lon) || accuracy == null || !Double.isFinite(accuracy)
+                || accuracy <= 0 || accuracy > 20) return null;
+        return dispatchWay(candidates(snapshot, lat, lon), accuracy);
+    }
+
+    private String dispatchWay(List<Candidate> nearby, Double accuracy) {
+        if (accuracy == null || !Double.isFinite(accuracy) || accuracy <= 0 || accuracy > 20) return null;
+        if (nearby.isEmpty()) return null;
+        var best = nearby.get(0);
+        if (best.distanceMeters() > Math.max(12, accuracy)) return null;
+        for (Candidate other : nearby) {
+            if (!sameOwnerSection(best.road(), other.road())
+                    && other.distanceMeters() - best.distanceMeters() <= Math.max(8, accuracy * 2)) return null;
+        }
+        return best.road().way();
+    }
+
+    private boolean sameOwnerSection(Road a, Road b) {
+        var owner = contractFor(a.way());
+        return a.way().equals(b.way()) || (owner != null && owner.equals(contractFor(b.way())));
+    }
+
+    private boolean sameRoad(Road a, Road b) {
+        if (contractFor(a.way()) != null || contractFor(b.way()) != null) return sameOwnerSection(a, b);
         return a.way().equals(b.way()) || (!a.name().isBlank() && a.name().equals(b.name())
                 && a.roadClass().equals(b.roadClass()));
     }
@@ -178,7 +219,9 @@ public final class RoadIndex {
         return (int) Math.floor(coordinate / CELL_DEGREES);
     }
 
-    public record Match(String status, Road road) {}
+    public record Match(String status, Road road, RoadContract contract) {
+        public Match(String status, Road road) { this(status, road, null); }
+    }
     public record Candidate(Road road, double distanceMeters) {}
     public record Road(String id, String way, String name, String roadClass,
                        double lat1, double lon1, double lat2, double lon2,

@@ -15,6 +15,10 @@ public class WorkPhoto {
     @Column(nullable = false, length = 1000)
     private String photoUrl;
 
+    private String reviewNote;
+    public String getReviewNote() { return reviewNote; }
+    public void setReviewNote(String note) { reviewNote = note; }
+
     @Column(nullable = false)
     private LocalDateTime uploadedAt;
 
@@ -24,6 +28,7 @@ public class WorkPhoto {
 
     @ManyToOne
     @JoinColumn(name = "contractor_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"email", "phone"})
     private User contractor;
 
     public WorkPhoto() {

@@ -6,6 +6,7 @@ import com.example.civic_sense.entity.User;
 import com.example.civic_sense.realtime.RealtimeService;
 import com.example.civic_sense.repository.ComplaintRepository;
 import com.example.civic_sense.repository.UserRepository;
+import com.example.civic_sense.repository.WorkPhotoRepository;
 import com.example.civic_sense.severity.GeoUtils;
 import com.example.civic_sense.severity.SeverityService;
 import org.springframework.beans.factory.annotation.Value;
@@ -37,9 +38,12 @@ public class ComplaintService {
     public static final String SUBMISSION_ALREADY_REPORTED = "ALREADY_REPORTED";
 
     private final ComplaintRepository complaintRepository;
+    private final WorkPhotoRepository photos;
+    private final EvidenceService evidence;
     private final UserRepository userRepository;
     private final ComplaintSlaService slaService;
     private final SeverityService severityService;
+    private final com.example.civic_sense.severity.RoadIndex roads;
     private final RealtimeService realtimeService;
 
     private final double duplicateRadiusMeters;
@@ -48,16 +52,20 @@ public class ComplaintService {
     public ComplaintService(
             ComplaintRepository complaintRepository,
             UserRepository userRepository,
+            WorkPhotoRepository photos, EvidenceService evidence,
             ComplaintSlaService slaService,
-            SeverityService severityService,
+            SeverityService severityService, com.example.civic_sense.severity.RoadIndex roads,
             RealtimeService realtimeService,
             @Value("${civic.dedup.radius-meters:35}") double duplicateRadiusMeters,
             @Value("${civic.dedup.max-radius-meters:75}") double maxDuplicateRadiusMeters) {
 
         this.complaintRepository = complaintRepository;
+        this.photos = photos;
+        this.evidence = evidence;
         this.userRepository = userRepository;
         this.slaService = slaService;
         this.severityService = severityService;
+        this.roads = roads;
         this.realtimeService = realtimeService;
         this.duplicateRadiusMeters = duplicateRadiusMeters;
         this.maxDuplicateRadiusMeters = maxDuplicateRadiusMeters;
@@ -73,9 +81,11 @@ public class ComplaintService {
         LocalDateTime now = LocalDateTime.now();
 
         // Never trust server-managed fields coming from the browser
+        if (citizen.getRole() != Role.CITIZEN) throw new IllegalArgumentException("Citizen account required");
         input.setUser(citizen);
         input.setStatus("PENDING");
         input.setCreatedAt(now);
+        input.recordEvent("SUBMITTED", "Citizen");
         input.setDueAt(now.plusDays(slaService.getResolutionDays(input.getCategory())));
         input.setEscalated(false);
         input.setEscalatedAt(null);
@@ -94,18 +104,21 @@ public class ComplaintService {
         input.setSeverityReviews(null);
 
         Complaint master = findDuplicate(input);
+        if (master != null && hasAlreadyReported(master, citizen)) {
+            master.setSubmissionResult(SUBMISSION_ALREADY_REPORTED);
+            return master;
+        }
+        if (input.getMediaUrl() != null) {
+            var photo = evidence.claim(input.getMediaUrl(), citizen, "VIDEO".equals(input.getMediaType()));
+            if (photo.edges != null) {
+                var samples = complaintRepository.reviewedPhotos(org.springframework.data.domain.PageRequest.of(0, 500))
+                        .stream().map(row -> new PhotoReview.Example((Long) row[0], (String) row[1], (Long) row[2])).toList();
+                var suggestion = PhotoReview.suggest(photo.edges, samples);
+                input.reviewPhoto(photo.edges, null, suggestion.similarId(), suggestion.category());
+            } else input.reviewPhoto(null, photo.qualityWarning, null, null);
+        }
 
-        // ---------------------------------------------
-        // DUPLICATE OF AN OPEN ISSUE
-        // ---------------------------------------------
         if (master != null) {
-
-            // Same citizen reporting the same thing again: don't inflate the count
-            if (hasAlreadyReported(master, citizen)) {
-                master.setSubmissionResult(SUBMISSION_ALREADY_REPORTED);
-                return master;
-            }
-
             input.setMergedIntoId(master.getId());
             input.setStatus(master.getStatus());
             input.setContractor(master.getContractor());
@@ -113,6 +126,7 @@ public class ComplaintService {
 
             Complaint child = complaintRepository.save(input);
 
+            master.recordEvent("REPORT_MERGED", "System");
             master.setReportCount(master.getReportCount() + 1);
             master.setLastReportedAt(now);
             severityService.considerDuplicateEvidence(master, input);
@@ -144,6 +158,8 @@ public class ComplaintService {
 
     /** Nearest open complaint of the same category within the merge radius. */
     public Complaint findDuplicate(Complaint input) {
+        // A GPS-only merge would notify an existing job's contractor without road review.
+        if (isRoad(input)) return null;
 
         if (input.getLatitude() == null
                 || input.getLongitude() == null
@@ -205,6 +221,7 @@ public class ComplaintService {
         }
         complaintRepository.saveAll(grandChildren);
 
+        master.recordEvent("REPORT_MERGED", "Officer");
         duplicate.setMergedIntoId(master.getId());
         complaintRepository.save(duplicate);
 
@@ -222,10 +239,39 @@ public class ComplaintService {
     // STATUS TRANSITIONS
     // =====================================================
 
+    private static boolean isRoad(Complaint c) {
+        return com.example.civic_sense.severity.RoadContract.covers(c.getCategory());
+    }
+
+    private User roadContractor(Complaint c) {
+        var reviews = c.getSeverityReviews();
+        if (reviews.isEmpty()) return null;
+        String confirmed = reviews.get(reviews.size() - 1).roadId();
+        if (confirmed == null || "UNMATCHED".equals(confirmed)) return null;
+        // Recheck the selected segment against the current map before notifying anyone.
+        return roads.candidates(c.getLatitude(), c.getLongitude()).stream()
+                .map(candidate -> candidate.road())
+                .filter(road -> confirmed.equals(road.id()))
+                .findFirst()
+                .map(road -> roads.contractFor(road.way()))
+                .flatMap(contract -> userRepository.findByEmail(contract.username() + "@road.invalid"))
+                .filter(user -> user.getRole() == Role.CONTRACTOR).orElse(null);
+    }
+
+    @Transactional
     public Complaint verify(Long id) {
         Complaint c = masterOf(get(id));
         requireStatus(c, "PENDING", "verified");
         c.setStatus("VERIFIED");
+        if (isRoad(c)) {
+            User contractor = roadContractor(c);
+            if (contractor != null) {
+                c.recordEvent("VERIFIED", "Officer");
+                c.setContractor(contractor);
+                c.setStatus("ASSIGNED");
+                return saveAndPublish(c, false, "System");
+            }
+        }
         return saveAndPublish(c);
     }
 
@@ -253,14 +299,32 @@ public class ComplaintService {
         Complaint c = masterOf(get(id));
         requireAssignedTo(c, contractor);
         requireStatus(c, "ASSIGNED", "started");
+        c.setProofRequiredSince(LocalDateTime.now());
         c.setStatus("IN_PROGRESS");
         return saveAndPublish(c);
     }
 
-    public Complaint complete(Long id, User contractor) {
+    public record Position(double latitude, double longitude, double accuracy) {}
+
+    public Complaint complete(Long id, User contractor, Position position) {
         Complaint c = masterOf(get(id));
         requireAssignedTo(c, contractor);
         requireStatus(c, "IN_PROGRESS", "completed");
+        LocalDateTime since = c.getProofRequiredSince();
+        if (!photos.existsByComplaintAndContractorAndUploadedAtGreaterThanEqual(c, contractor,
+                since == null ? LocalDateTime.of(1970, 1, 1, 0, 0) : since)) {
+            throw new IllegalArgumentException("Upload a new proof photo before completing this work");
+        }
+        if (c.getLatitude() != null && c.getLongitude() != null) {
+            if (position == null || !(Math.abs(position.latitude()) <= 90 && Math.abs(position.longitude()) <= 180
+                    && position.accuracy() > 0 && position.accuracy() <= 100)) {
+                throw new IllegalArgumentException("Get a GPS fix with accuracy within 100 metres");
+            }
+            double distance = GeoUtils.distanceMeters(c.getLatitude(), c.getLongitude(),
+                    position.latitude(), position.longitude());
+            if (!(distance <= 100)) throw new IllegalArgumentException("Complete work within 100 metres of the issue");
+            c.recordEvent("LOCATION_CHECKED", "System");
+        }
         c.setStatus("COMPLETED");
         return saveAndPublish(c);
     }
@@ -275,9 +339,12 @@ public class ComplaintService {
     /** Officer sends completed work back to the contractor. */
     public Complaint reopen(Long id) {
         Complaint c = masterOf(get(id));
-        requireStatus(c, "COMPLETED", "reopened");
+        if (!("RESOLVED".equals(c.getStatus()) && Boolean.TRUE.equals(c.getReopenRequested()))) {
+            requireStatus(c, "COMPLETED", "reopened");
+        }
+        c.setProofRequiredSince(LocalDateTime.now());
         c.setStatus("IN_PROGRESS");
-        return saveAndPublish(c);
+        return saveAndPublish(c, true);
     }
 
     // =====================================================
@@ -291,6 +358,7 @@ public class ComplaintService {
             boolean overdue = c.getDueAt() != null && now.isAfter(c.getDueAt());
 
             if (overdue && !c.isEscalated()) {
+                c.recordEvent("OVERDUE", "System");
                 c.setEscalated(true);
                 c.setEscalatedAt(now);
                 severityService.recompute(c);
@@ -344,7 +412,50 @@ public class ComplaintService {
         return get(complaint.getMergedIntoId());
     }
 
+    @Transactional
+    public Complaint feedback(Long id, User user, int stars, boolean request) {
+        Complaint report = get(id);
+        if (!report.getUser().getId().equals(user.getId()) || user.getRole() != Role.CITIZEN)
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Only the reporter can leave feedback");
+        Complaint c = masterOf(report);
+        requireStatus(c, "RESOLVED", "rated");
+        if (stars < 1 || stars > 5) throw new IllegalArgumentException("Choose a rating from 1 to 5");
+        report.rate(stars);
+        if (request && !Boolean.TRUE.equals(c.getReopenRequested())) {
+            c.requestReopen();
+            c.recordEvent("REOPEN_REQUESTED", "Citizen");
+        }
+        complaintRepository.save(report);
+        realtimeService.publish("UPDATED", c);
+        return report;
+    }
+
+    public Complaint requestInspection(Long id) {
+        Complaint c = masterOf(get(id));
+        if ("RESOLVED".equals(c.getStatus())) throw new IllegalArgumentException("This issue is already resolved");
+        if (!c.getHistory().isEmpty() && "INSPECTION_REQUESTED".equals(
+                c.getHistory().get(c.getHistory().size() - 1).action())) return c;
+        c.recordEvent("INSPECTION_REQUESTED", "Officer");
+        Complaint saved = complaintRepository.save(c);
+        realtimeService.publish("UPDATED", saved);
+        return saved;
+    }
+
     private Complaint saveAndPublish(Complaint c) {
+        return saveAndPublish(c, false);
+    }
+
+    private Complaint saveAndPublish(Complaint c, boolean rework) {
+        return saveAndPublish(c, rework, null);
+    }
+
+    private Complaint saveAndPublish(Complaint c, boolean rework, String source) {
+        String actor = source != null ? source : switch (c.getStatus()) {
+            case "COMPLETED", "IN_PROGRESS" -> "Contractor";
+            default -> "Officer";
+        };
+        c.recordEvent(rework ? "REOPENED" : c.getStatus(), rework ? "Officer" : actor);
         severityService.recompute(c);
         Complaint saved = complaintRepository.save(c);
         severityService.syncChildren(saved);

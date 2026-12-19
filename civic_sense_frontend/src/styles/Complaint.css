@@ -282,7 +282,7 @@
     width: 100%;
     max-height: 480px;
     display: block;
-    object-fit: cover;
+    object-fit: contain;
 }
 
 .cp-recording-badge {
@@ -486,3 +486,18 @@
     vertical-align: middle;
     margin-right: 6px;
 }
+
+.cp-draft-actions {display:flex;flex-wrap:wrap;gap:12px;margin:18px 0 8px}
+.cp-draft-actions button {background:none;border:none;color:#106a65;font:inherit;font-weight:600;cursor:pointer;padding:6px 0}
+.cp-draft-actions button:disabled {opacity:.45;cursor:default}
+.cp-complaint-hero .cp-select {width:auto;margin-top:12px}
+.cp-complaint-card [hidden] {display:none!important}
+
+.cp-camera-wrap [role=status] { color:white; text-align:center; padding:10px; }
+.cp-capture-btn:disabled { opacity:.5; cursor:wait; }
+.cp-camera-error { color:var(--cp-critical); font-weight:600; margin-top:12px; }
+.cp-camera-controls { flex-wrap:wrap; }
+
+.cp-camera-choice { display:grid; gap:6px; margin:10px 0; }
+.cp-camera-choice select { width:100%; min-width:0; padding:12px; background:white; color:var(--cp-ink); border:1px solid var(--cp-line); border-radius:10px; font:inherit; }
+.cp-camera-choice small { color:var(--cp-muted); }

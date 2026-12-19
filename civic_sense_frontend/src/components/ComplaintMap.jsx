@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import LocationGallery from "./LocationGallery";
 import L from "leaflet";
 import { MarkerClusterGroup } from "leaflet.markercluster";
 import { HeatLayer } from "leaflet.heat";
@@ -183,16 +183,7 @@ export default function ComplaintMap({ points, heat, clustered, select, selected
             {locationError ? "Location unavailable. Check browser permissions." : "Street tiles unavailable. Check your connection."}
             <button onClick={() => { setTileError(false); setLocationError(false); }}>Dismiss</button>
         </div>}
-        {selected && <article className="cm-selection">
-            <button aria-label="Close selection" onClick={() => select(null)}>×</button>
-            <span className="cp-eyebrow">{complaintCode(selected)} · {selected.priority}</span>
-            <h3>{selected.category}</h3>
-            <div>{selected.roadName} {selected.roadName && " · "}{statusLabel(selected.status)}</div>
-            <small>{selected.createdAt?.slice(0, 10)} · {selected.mergedIntoId != null
-                ? "Merged into " + complaintCode({ id: selected.mergedIntoId })
-                : (selected.reportCount || 1) + (selected.reportCount > 1 ? " reports" : " report")}</small>
-            <Link to={"/report/" + selected.id}>View complaint →</Link>
-        </article>}
+        {selected && <LocationGallery key={selected.id} selected={selected} select={select} />}
         <div className="cm-legend">
             {heat ? <>Lower density <i /> Higher density</> :
                 Object.entries(COLORS).map(([name, color]) => <span key={name}>

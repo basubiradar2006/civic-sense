@@ -44,9 +44,14 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers("/api/auth/login", "/api/auth/register", "/api/stream", "/api/evidence/content/*").permitAll()
+                        .requestMatchers("/api/users/contractors").hasRole("OFFICER")
+                        .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()
                 )
 
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(
+                        (request, response, cause) -> response.setStatus(401)))
                 .addFilterBefore(
                         jwtAuthenticationFilter,
                         UsernamePasswordAuthenticationFilter.class

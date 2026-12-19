@@ -11,6 +11,7 @@ import com.example.civic_sense.repository.LikeRepository;
 import com.example.civic_sense.repository.UserRepository;
 import com.example.civic_sense.repository.WorkPhotoRepository;
 import com.example.civic_sense.service.ComplaintService;
+import com.example.civic_sense.service.PotholeVision;
 import com.example.civic_sense.severity.SeverityService;
 import com.example.civic_sense.severity.SeverityReview;
 
@@ -39,25 +40,31 @@ import java.util.Set;
 @RequestMapping("/api/complaints")
 public class ComplaintController {
 
+    private final com.example.civic_sense.service.EvidenceService evidence;
     private final ComplaintRepository complaintRepository;
     private final UserRepository userRepository;
     private final LikeRepository likeRepository;
     private final WorkPhotoRepository workPhotoRepository;
+    private final PotholeVision vision;
     private final ComplaintService complaintService;
     private final SeverityService severityService;
 
     public ComplaintController(
+            com.example.civic_sense.service.EvidenceService evidence,
             ComplaintRepository complaintRepository,
             UserRepository userRepository,
             LikeRepository likeRepository,
             WorkPhotoRepository workPhotoRepository,
+            PotholeVision vision,
             ComplaintService complaintService,
             SeverityService severityService) {
 
+        this.evidence = evidence;
         this.complaintRepository = complaintRepository;
         this.userRepository = userRepository;
         this.likeRepository = likeRepository;
         this.workPhotoRepository = workPhotoRepository;
+        this.vision = vision;
         this.complaintService = complaintService;
         this.severityService = severityService;
     }
@@ -168,6 +175,20 @@ public class ComplaintController {
     // =====================================================
 
     // Re-run the full location analysis (OpenStreetMap)
+    @PostMapping("/{id}/potholes")
+    public ResponseEntity<PotholeVision.Result> potholes(@PathVariable Long id,
+            @RequestParam(required = false) Long proofId, Principal principal) {
+        requireOfficer(principal);
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(vision.analyze(complaintService.get(id), proofId));
+    }
+
+    @PostMapping("/{id}/inspection")
+    public Complaint requestInspection(@PathVariable Long id, Principal principal) {
+        requireOfficer(principal);
+        return complaintService.requestInspection(id);
+    }
+
     @PostMapping("/{id}/severity/refresh")
     public Map<String, Object> refreshSeverity(@PathVariable Long id, Principal principal) {
 
@@ -235,164 +256,79 @@ public class ComplaintController {
             @RequestParam double latitude,
             @RequestParam double longitude,
             @RequestParam(defaultValue = "5") double radius,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size,
             Principal principal) {
-
-        // =============================================
-        // GET CURRENT USER
-        // =============================================
-
-        User currentUser = null;
-
-        if (principal != null) {
-
-            String email = principal.getName();
-
-            currentUser = userRepository
-                    .findByEmail(email)
-                    .orElse(null);
+        if (!(Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 && radius > 0 && radius <= 100)
+                || page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Check coordinates, radius (up to 100 km), page and size");
         }
-
-        // =============================================
-        // GET ALL COMPLAINTS
-        // =============================================
-
-        List<Complaint> allComplaints =
-                complaintRepository.findAll();
-
-        List<NearbyComplaintResponse> nearbyComplaints =
-                new ArrayList<>();
-
-        // =============================================
-        // CHECK EACH COMPLAINT
-        // =============================================
-
-        for (Complaint complaint : allComplaints) {
-
-            // =========================================
-            // SKIP COMPLAINTS WITHOUT GPS
-            // =========================================
-
-            if (complaint.getLatitude() == null ||
-                    complaint.getLongitude() == null) {
-
-                continue;
-            }
-
-            // Merged duplicates are shown through their master
-            if (complaint.getMergedIntoId() != null) {
-
-                continue;
-            }
-
-            // =========================================
-            // CALCULATE DISTANCE
-            // =========================================
-
-            double distance = calculateDistance(
-                    latitude,
-                    longitude,
-                    complaint.getLatitude(),
-                    complaint.getLongitude()
-            );
-
-            // =========================================
-            // CHECK RADIUS
-            // =========================================
-
-            if (distance <= radius) {
-
-                // =====================================
-                // LIKE COUNT
-                // =====================================
-
-                long likeCount =
-                        likeRepository
-                                .countByComplaint(
-                                        complaint
-                                );
-
-                // =====================================
-                // CHECK IF CURRENT USER LIKED
-                // =====================================
-
-                boolean liked = false;
-
-                if (currentUser != null) {
-
-                    liked =
-                            likeRepository
-                                    .existsByUserAndComplaint(
-                                            currentUser,
-                                            complaint
-                                    );
-                }
-
-                // =====================================
-                // CREATE DTO
-                // =====================================
-
-                NearbyComplaintResponse response =
-                        new NearbyComplaintResponse(
-
-                                complaint.getId(),
-
-                                complaint.getCategory(),
-
-                                complaint.getDescription(),
-
-                                complaint.getLatitude(),
-
-                                complaint.getLongitude(),
-
-                                complaint.getAddress(),
-
-                                complaint.getMediaUrl(),
-
-                                complaint.getMediaType(),
-
-                                complaint.getStatus(),
-
-                                complaint.getPriority(),
-
-                                complaint.getSeverityScore(),
-
-                                complaint.getCapturedAt(),
-
-                                distance,
-
-                                likeCount,
-
-                                liked
-                        );
-
-                nearbyComplaints.add(response);
-            }
-        }
-
-        // =============================================
-        // SORT NEAREST FIRST
-        // =============================================
-
-        nearbyComplaints.sort(
-                (a, b) ->
-                        Double.compare(
-                                a.getDistance(),
-                                b.getDistance()
-                        )
-        );
-
-        return nearbyComplaints;
+        double delta = Math.toDegrees(radius / 6371.0);
+        double span = Math.abs(latitude) + delta >= 90 ? 180 :
+                Math.toDegrees(Math.asin(Math.sin(Math.toRadians(delta)) / Math.cos(Math.toRadians(latitude))));
+        boolean wraps = Math.abs(longitude) + span >= 180;
+        var candidates = complaintRepository.findByMergedIntoIdIsNullAndLatitudeBetweenAndLongitudeBetween(
+                latitude - delta, latitude + delta, wraps ? -180 : longitude - span, wraps ? 180 : longitude + span);
+        record Match(Complaint report, double distance) {}
+        var matches = candidates.stream()
+                .map(c -> new Match(c, calculateDistance(latitude, longitude, c.getLatitude(), c.getLongitude())))
+                .filter(m -> m.distance() <= radius)
+                .sorted(Comparator.comparingDouble(Match::distance).thenComparing(m -> m.report().getId()))
+                .skip((long) page * size).limit(size).toList();
+        addLikeInformation(matches.stream().map(Match::report).toList(), currentUser(principal));
+        return matches.stream().map(m -> {
+            Complaint c = m.report();
+            return new NearbyComplaintResponse(c.getId(), c.getCategory(), c.getDescription(),
+                    c.getLatitude(), c.getLongitude(), c.getAddress(), c.getMediaUrl(), c.getMediaType(),
+                    c.getStatus(), c.getPriority(), c.getSeverityScore(), c.getCapturedAt(),
+                    m.distance(), c.getLikeCount(), c.isLiked());
+        }).toList();
     }
 
     // =====================================================
     // GET SINGLE COMPLAINT
     // =====================================================
 
+    public record MapMedia(Long reportId, String mediaUrl, String mediaType, boolean workPhoto) {}
+
+    @GetMapping("/{id}/map-media")
+    public List<MapMedia> mapMedia(@PathVariable Long id) {
+        Complaint selected = complaintService.get(id);
+        Long master = selected.getMergedIntoId() == null ? id : selected.getMergedIntoId();
+        var reports = complaintRepository.locationMedia(master, selected.getLatitude(), selected.getLongitude());
+        Map<String, MapMedia> gallery = new java.util.LinkedHashMap<>();
+        // Start with the clicked pin even when it is a child of an older issue.
+        if (selected.getMediaUrl() != null && !selected.getMediaUrl().isBlank()) {
+            gallery.put(selected.getMediaUrl(), new MapMedia(id, selected.getMediaUrl(), selected.getMediaType(), false));
+        }
+        for (var report : reports) {
+            String url = report.getMediaUrl();
+            if (url != null && !url.isBlank()) {
+                gallery.putIfAbsent(url, new MapMedia(report.getId(), url, report.getMediaType(), false));
+            }
+        }
+        var ids = reports.stream().map(ComplaintRepository.LocationMedia::getId).toList();
+        for (var proof : workPhotoRepository.locationProof(ids)) {
+            String url = proof.getPhotoUrl();
+            if (url != null && !url.isBlank()) {
+                gallery.putIfAbsent(url, new MapMedia(proof.getReportId(), url, "PHOTO", true));
+            }
+        }
+        return List.copyOf(gallery.values());
+    }
+
     @GetMapping("/map")
     public List<MapPoint> mapPoints(Principal principal) {
         if (principal == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         currentUser(principal);
         return complaintRepository.findMapPoints();
+    }
+
+    public record Feedback(int stars, boolean requestReopen) {}
+
+    @PutMapping("/{id}/feedback")
+    public Complaint feedback(@PathVariable Long id, @RequestBody Feedback feedback, Principal principal) {
+        return complaintService.feedback(id, currentUser(principal), feedback.stars(), feedback.requestReopen());
     }
 
     @GetMapping("/{id}")
@@ -434,9 +370,10 @@ public class ComplaintController {
     @PutMapping("/{id}/complete")
     public Complaint completeComplaint(
             @PathVariable Long id,
+            @RequestBody(required = false) ComplaintService.Position position,
             Principal principal) {
 
-        return complaintService.complete(id, currentUser(principal));
+        return complaintService.complete(id, currentUser(principal), position);
     }
 
     @PutMapping("/{id}/resolve")
@@ -523,6 +460,7 @@ public class ComplaintController {
     @PostMapping(
             "/{complaintId}/work-photos"
     )
+    @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<?> saveWorkPhotos(
             @PathVariable Long complaintId,
             @RequestBody
@@ -614,15 +552,12 @@ public class ComplaintController {
 
         for (String photoUrl : photoUrls) {
 
-            if (photoUrl == null ||
-                    photoUrl.isBlank()) {
-
-                continue;
-            }
-
+            var evidenceItem = evidence.claim(photoUrl, contractor, false);
             WorkPhoto workPhoto =
                     new WorkPhoto();
 
+            workPhoto.setReviewNote(complaint.resembles(evidenceItem.edges)
+                    ? "Looks similar to the original report. Check the repair manually." : evidenceItem.qualityWarning);
             workPhoto.setPhotoUrl(
                     photoUrl
             );
@@ -681,7 +616,7 @@ public class ComplaintController {
         List<WorkPhoto> photos =
                 workPhotoRepository
                         .findByComplaintId(
-                                complaintId
+                                complaintService.masterOf(complaintService.get(complaintId)).getId()
                         );
 
         return ResponseEntity.ok(
