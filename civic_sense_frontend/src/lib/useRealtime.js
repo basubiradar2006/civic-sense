@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { API_URL, getToken } from "./api";
+import { API_URL, clearSession, getToken } from "./api";
 
 // =====================================================
 // Subscribes to GET /api/stream (Server-Sent Events).
@@ -38,6 +38,7 @@ export function useRealtime(onEvent, onReconnect) {
         let closed = false;
 
         const connect = () => {
+            if (closed || getToken() !== token) return;
             source = new EventSource(
                 `${API_URL}/api/stream?token=${encodeURIComponent(token)}`
             );
@@ -59,15 +60,30 @@ export function useRealtime(onEvent, onReconnect) {
                 }
             });
 
-            source.onerror = () => {
+            source.onerror = async () => {
+                if (closed) return;
                 setStatus("offline");
                 wasOffline = true;
 
-                // EventSource retries by itself unless the server
-                // refused the connection; then retry manually.
-                if (source.readyState === EventSource.CLOSED && !closed) {
-                    retryTimer = setTimeout(connect, 5000);
+                // Check authentication separately because EventSource hides HTTP status.
+                if (source.readyState !== EventSource.CLOSED || getToken() !== token) return;
+                try {
+                    const result = await fetch(API_URL + "/api/stream/session", {
+                        headers: { Authorization: "Bearer " + token },
+                        cache: "no-store",
+                        signal: AbortSignal.timeout(10000),
+                    });
+                    if (closed || getToken() !== token) return;
+                    if (result.status === 401) {
+                        source.close();
+                        clearSession();
+                        window.location.replace("/");
+                        return;
+                    }
+                } catch {
+                    // Server temporarily unreachable. Keep the session and retry.
                 }
+                if (!closed) retryTimer = setTimeout(connect, 5000);
             };
         };
 

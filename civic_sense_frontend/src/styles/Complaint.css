@@ -501,3 +501,12 @@
 .cp-camera-choice { display:grid; gap:6px; margin:10px 0; }
 .cp-camera-choice select { width:100%; min-width:0; padding:12px; background:white; color:var(--cp-ink); border:1px solid var(--cp-line); border-radius:10px; font:inherit; }
 .cp-camera-choice small { color:var(--cp-muted); }
+
+.cp-phone-dialog { margin:auto; padding:26px; border:0; border-radius:20px; width:min(390px,94vw); text-align:center; color:#143d38; }
+.cp-phone-dialog::backdrop { background:rgba(8,31,29,.55); }
+.cp-phone-dialog p { margin:14px 0; line-height:1.5; }
+.cp-phone-dialog svg { max-width:100%; height:auto; }
+@media (min-width: 850px) {
+  .cp-evidence-cards:has(.cp-phone-demo) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 849px) { .cp-phone-demo { grid-column:1/-1; } }

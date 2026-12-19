@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send to laptop | CivicPulse</title>
+<link rel="stylesheet" href="/leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:540px;padding:20px;background:#f4f9f8;color:#163f3b;font:16px system-ui}
+h1{font-size:24px;margin:6px 0 18px}small{color:#00796b;font-weight:700;letter-spacing:1px}
+label,button{display:block;cursor:pointer;border-radius:14px;padding:15px;width:100%;text-align:center;font:600 16px system-ui}
+label{background:white;border:2px dashed #69aa9f}input{position:absolute;opacity:0;width:1px;height:1px}
+img#preview{width:100%;max-height:155px;object-fit:contain;margin-top:10px}
+#map{height:38vh;min-height:220px;border-radius:14px;margin:10px 0}
+button{background:#006c61;color:white;border:none}button:disabled{opacity:.45}
+p{font-size:14px;margin:12px 0}h2{font-size:17px;margin:20px 0 4px}
+</style></head><body>
+<small>CIVICPULSE / DEMO</small><h1>Send to laptop</h1>
+<main>
+<label>1. Choose photo<input type="file" id="photo" accept="image/*"></label>
+<img id="preview" hidden alt="Selected photo">
+<h2>2. Choose location</h2>
+<p>Tap the map to place or move the pin.</p>
+<div id="map"></div>
+<p id="status" role="status">No location selected</p>
+<button disabled id="send">Send to laptop</button>
+</main>
+<script src="/leaflet.js"></script>
+<script>
+const token=location.hash.slice(1)
+const el=id=>document.getElementById(id)
+const statusLine=el('status'), send=el('send'), preview=el('preview')
+const map=L.map('map').setView([15.8497,74.4977],12)
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
+ attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map)
+let pin, coords, file, busy=false
+function update(){
+ send.disabled=!file||!coords||busy
+ statusLine.textContent=coords?'Manual pin: '+coords:'No location selected'
+}
+map.on('click',({latlng})=>{
+ if(busy)return
+ if(pin)pin.remove()
+ pin=L.circleMarker(latlng,{radius:9,color:'#fff',weight:3,fillColor:'#db3727',fillOpacity:1}).addTo(map)
+ coords=latlng.lat.toFixed(6)+','+latlng.wrap().lng.toFixed(6)
+ update()
+})
+el('photo').onchange=async e=>{
+ const source=e.target.files[0]
+ if(!source)return
+ file=null; preview.hidden=true; update()
+ const image=new Image(), url=URL.createObjectURL(source)
+ try{
+  image.src=url; await image.decode()
+  const canvas=document.createElement('canvas'), scale=Math.min(1,2400/Math.max(image.width,image.height))
+  canvas.width=Math.round(image.width*scale); canvas.height=Math.round(image.height*scale)
+  canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height)
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.9))
+  if(source!==el('photo').files[0])return
+  if(!blob||blob.size>6*1024*1024)throw Error()
+  file=blob
+  if(preview.src)URL.revokeObjectURL(preview.src)
+  preview.src=URL.createObjectURL(blob); preview.hidden=false; update()
+ }catch{statusLine.textContent='Choose a smaller JPEG or PNG photo.'}finally{URL.revokeObjectURL(url)}
+}
+send.onclick=async()=>{
+ busy=true; send.disabled=true; el('photo').disabled=true; send.textContent='Sending...'
+ try{
+  const result=await fetch('/send',{method:'POST',headers:{'X-Pair':token,'X-Pin':coords},body:file})
+  if(!result.ok)throw Error()
+  document.querySelector('main').textContent='Photo and location sent. Continue on your laptop.'
+ }catch{
+  busy=false; el('photo').disabled=false; send.textContent='Retry'; update()
+  statusLine.textContent='Check Wi-Fi or scan a new QR code on the laptop.'
+ }
+}
+</script></body></html>

@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -37,23 +37,28 @@ public class StreamController {
         this.userRepository = userRepository;
     }
 
+    // EventSource hides HTTP status codes. This route uses the normal bearer filter.
+    @GetMapping("/session")
+    public ResponseEntity<Void> session() {
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping(produces = "text/event-stream")
-    public SseEmitter stream(
-            @RequestParam("token") String token,
+    public ResponseEntity<SseEmitter> stream(
+            @RequestParam(value = "token", required = false) String token,
             HttpServletResponse response) {
 
+        // A JSON error body cannot be negotiated with Accept: text/event-stream.
         if (token == null || token.isBlank() || !jwtService.isTokenValid(token)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired token");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-
-        User user = userRepository
-                .findByEmail(jwtService.extractEmail(token))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        User user = userRepository.findByEmail(jwtService.extractEmail(token)).orElse(null);
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
 
         // Stop reverse proxies from buffering the stream
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader("Cache-Control", "no-cache");
 
-        return realtimeService.subscribe(user);
+        return ResponseEntity.ok(realtimeService.subscribe(user));
     }
 }

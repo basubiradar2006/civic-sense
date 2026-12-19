@@ -405,6 +405,22 @@ class CivicSenseApplicationTests {
             assertEquals("contractor1", job.getSeverityAssessment().demoContract().username());
     }
 
+    @Test
+    void streamRejectsInvalidSessionsWithoutJsonAndAcceptsValidSessions() throws Exception {
+        mvc.perform(get("/api/stream").accept("text/event-stream").param("token", "invalid"))
+                .andExpect(status().isUnauthorized()).andExpect(content().string(""));
+        mvc.perform(get("/api/stream").accept("text/event-stream"))
+                .andExpect(status().isUnauthorized()).andExpect(content().string(""));
+        mvc.perform(get("/api/stream/session").header("Authorization", "Bearer invalid"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/stream/session").header("Authorization", bearer(citizen)))
+                .andExpect(status().isNoContent());
+        var stream = mvc.perform(get("/api/stream").accept("text/event-stream")
+                        .param("token", bearer(citizen).substring(7)))
+                .andExpect(status().isOk()).andExpect(request().asyncStarted()).andReturn();
+        stream.getRequest().getAsyncContext().complete();
+    }
+
     private User createUser(Role role) {
         User user = new User();
         user.setName(role.name());

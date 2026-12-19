@@ -8,9 +8,10 @@ import { draft } from "../lib/drafts";
 import labels from "../lib/reportLabels.json";
 import { uploadEvidence } from "../lib/upload";
 import { CATEGORIES, assessmentStatus, severityOf } from "../lib/format";
+import PhoneDemo from "../components/PhoneDemo";
 import HazardEvidenceFields from "../components/HazardEvidenceFields";
 import { AppHeader, Icon } from "../components/ui";
-import { clearSession, getToken } from "../lib/api";
+import { AuthError, clearSession, getStoredUser, getToken } from "../lib/api";
 
 import { API_URL } from "../lib/api";
 import { ToastStack } from "../components/ui";
@@ -19,13 +20,14 @@ import { useToasts } from "../lib/useToasts";
 function Complaint() {
     const navigate = useNavigate();
     const { toasts, push, dismiss } = useToasts();
-    const [progress, setProgress] = useState(0);
+    const [upload, setUpload] = useState(() => ({ owner: getStoredUser()?.id, progress: 0 }));
+    const user = getStoredUser();
+    const { progress, owner = user?.id } = upload;
+    const setProgress = value => setUpload(previous => ({ ...previous, progress: value }));
     const [receipt, setReceipt] = useState(null);
     const notify = message => push(message, "danger");
 
-    const user = (() => {
-        try { return JSON.parse(localStorage.getItem("user") || "null"); } catch { return null; }
-    })();
+
 
     const videoRef         = useRef(null);
     const sessionRef = useRef(null);
@@ -252,7 +254,7 @@ function Complaint() {
     const manageDraft = async action => {
         try {
             const key = action === "save" ? crypto.randomUUID() : null;
-            const saved = await draft(user?.id, action, {
+            const saved = await draft(owner, action, {
                 draftId: key,
                 category, description, hazardEvidence, location: locationLoading ? null : location,
                 photo, recordedVideo,
@@ -292,7 +294,7 @@ function Complaint() {
         }
 
         const token = getToken();
-        if (!token) { notify("Please login again."); return; }
+        if (!token || getStoredUser()?.id !== owner) { setProgress(-1); return; }
 
         setSubmitting(true);
 
@@ -324,7 +326,11 @@ function Complaint() {
                 body: JSON.stringify(complaint),
             });
 
-            if (!res.ok) { const t = await res.text(); console.error(t); throw new Error("Failed to submit complaint"); }
+            if (res.status === 401) throw new AuthError("Your session expired.");
+            if (!res.ok) {
+                const problem = await res.json().catch(() => null);
+                throw new Error(problem?.message || "Failed to submit complaint (HTTP " + res.status + ").");
+            }
 
             const saved = await res.json();
             const code  = `CP-${String(saved.id).padStart(4, "0")}`;
@@ -332,10 +338,11 @@ function Complaint() {
             const status   = assessmentStatus(saved.severityAssessment);
             const msg      = priority === "UNASSESSED" ? status : `${priority} priority · ${status}`;
 
-            if (draftId.current) draft(user?.id, "submitted", draftId.current).catch(() => notify("Remove the stored draft manually."));
+            if (draftId.current) draft(owner, "submitted", draftId.current).catch(() => notify("Remove the stored draft manually."));
             setReceipt({ code, msg, result: saved.submissionResult, id: saved.id });
         } catch (error) {
-            notify(error.message || "Could not submit. Your report is still here. Please retry.");
+            if (error instanceof AuthError) setProgress(-1);
+            else notify(error.message || "Could not submit. Your report is still here. Please retry.");
         } finally {
             setSubmitting(false);
         }
@@ -451,7 +458,7 @@ function Complaint() {
                                                 <p>{location.address}</p>
                                                 <p className="cp-loc-coords">
                                                     {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)}
-                                                    {" · "}±{location.accuracy.toFixed(0)} m
+                                                    {location.manual ? " (manual)" : " +/- " + location.accuracy.toFixed(0) + " m"}
                                                 </p>
                                             </>
                                         )}
@@ -461,7 +468,7 @@ function Complaint() {
                                     type="button"
                                     className="cp-btn cp-btn-primary cp-btn-sm"
                                     onClick={getLocation}
-                                    disabled={locationLoading}
+                                    disabled={locationLoading || photo?.demo}
                                     style={{ whiteSpace: "nowrap" }}
                                 >
                                     {locationLoading ? (
@@ -514,6 +521,11 @@ function Complaint() {
                                         <span className="cp-ev-title">Record Video</span>
                                         <span className="cp-ev-sub">Start recording</span>
                                     </button>
+                                    <PhoneDemo disabled={locationLoading} onReceive={(file, pin) => {
+                                        setCameraIssue("");
+                                        setLocation(pin);
+                                        setPhoto({file, demo:true, url:URL.createObjectURL(file), capturedAt:new Date().toISOString()});
+                                    }} />
                                 </div>
                             )}
 
@@ -558,7 +570,7 @@ function Complaint() {
                                     <img src={photo.url} alt="Captured evidence" className="cp-preview-media" />
                                     <div className="cp-preview-info">
                                         <p className="cp-preview-ok">
-                                            <Icon name="check" size={13} /> Photo captured
+                                            <Icon name="check" size={13} /> {photo.demo ? "Demo photo received" : "Photo captured"}
                                         </p>
                                         <p>🕐 {new Date(photo.capturedAt).toLocaleString()}</p>
                                         {location && <p><Icon name="pin" size={12} /> {location.address}</p>}
@@ -567,9 +579,9 @@ function Complaint() {
                                         <button
                                             type="button"
                                             className="cp-btn cp-btn-ghost cp-btn-sm"
-                                            onClick={retakePhoto}
+                                            onClick={photo.demo ? () => { setPhoto(null); setLocation(null); } : retakePhoto}
                                         >
-                                            <Icon name="refresh" size={13} /> Retake photo
+                                            <Icon name="refresh" size={13} /> {photo.demo ? "Remove phone photo" : "Retake photo"}
                                         </button>
                                     </div>
                                 </div>
@@ -614,6 +626,13 @@ function Complaint() {
                             </>}
                         </div>
                         <p className="cp-hint">{copy[11]}</p>
+                        {progress === -1 && (
+                            <div className="cp-camera-error" role="alert">
+                                Your session expired or the account changed. Keep this tab open to preserve the photo and pin.
+                                {" "}<a href="/" target="_blank" rel="noopener noreferrer">Sign in again in a new tab</a>
+                                {" "}with the same account, then return here and press Submit.
+                            </div>
+                        )}
                         <button
                             type="submit"
                             className="cp-submit-btn"
