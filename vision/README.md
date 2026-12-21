@@ -1,5 +1,25 @@
 # CivicPulse pothole review
 
+## Correcting a missed boundary
+
+Open the complaint's pothole review and select **Click to outline**. Click inside the
+damage on the right, then inside any missed sections of the same connected region.
+Review the preview, undo points as needed and select **Save outline**. A saved
+outline belongs to the original evidence photo. Replacing it does not change
+severity or the source image. Select **YOLO** to compare the raw prediction.
+Water can hide the edge and depth. Calibrate centimetres only with a known
+reference on the road plane.
+
+Guided selection uses optional MobileSAM weights next to best.pt. On another
+Windows checkout, run this from the repository root after YOLO setup.
+
+    curl.exe -fL https://raw.githubusercontent.com/ChaoningZhang/MobileSAM/master/weights/mobile_sam.pt -o .local-data/yolo/mobile_sam.pt
+
+The worker verifies the pinned SHA-256 before loading. For Docker, mount the
+same file read-only at /service/mobile_sam.pt. Manual tracing and YOLO can run
+without MobileSAM. The database needs a nullable JSON column named outline on
+evidence (PostgreSQL jsonb). The local Hibernate update setting creates it.
+
 ## Run locally
 
 The service runs separately from Spring. Keep the model process open while reviewing.

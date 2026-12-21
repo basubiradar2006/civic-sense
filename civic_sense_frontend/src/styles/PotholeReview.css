@@ -27,6 +27,10 @@ body:has(.pv-dialog[open]) {overflow:hidden}
 .pv-dialog form button {width:100%;margin:5px 0;white-space:normal}
 .pv-dialog small {color:#4d655f}
 .pv-tabs {display:flex;flex-wrap:wrap;gap:8px}
+.pv-tools {border:0;margin:12px 0;padding:0;min-width:0}
+.pv-tools button:disabled {opacity:.55;cursor:default}
+.pv-layout section {min-width:0}
+.pv-layout aside {min-width:0;overflow-wrap:anywhere}
 .pv-tabs button {background:white;border:1px solid #bfcdc8;cursor:pointer;font-weight:600;color:#144f46;border-radius:12px;padding:8px 12px}
 .pv-tabs button[aria-pressed=true] {background:#11645d;color:white}
 .pv-calibrate,.pv-alert {background:#fff3d9;padding:14px;border-radius:12px;margin:12px 0}

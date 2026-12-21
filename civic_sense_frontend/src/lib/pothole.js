@@ -58,6 +58,24 @@ export function dimensions(polygon, corners, referenceWidth, referenceHeight) {
     return { width: +width.toFixed(1), length: +length.toFixed(1), area: +(Math.abs(area)/2).toFixed(1) };
 }
 
+export function imageMeasurements(polygon, width, height) {
+    if (!polygon || polygon.length < 3 || !(width > 0 && height > 0)) return null;
+    let left = width, right = 0, top = height, bottom = 0, twiceArea = 0;
+    polygon.forEach(([x,y],i) => {
+        const [a,b] = polygon[(i+1)%polygon.length];
+        twiceArea += x*b - y*a;
+        left = Math.min(left,x);
+        right = Math.max(right,x);
+        top = Math.min(top,y);
+        bottom = Math.max(bottom,y);
+    });
+    const areaPx = Math.round(Math.abs(twiceArea)/2);
+    if (!areaPx) return null;
+    return {polygon, areaPx, fraction: areaPx/(width*height),
+        span: Math.round(right-left)+" × "+Math.round(bottom-top)+" px",
+        clipped: left <= 2 || top <= 2 || right >= width-2 || bottom >= height-2};
+}
+
 export function repairFinding(original, proof) {
     if (proof?.detections?.length) return "Possible remaining damage. Review the marked repair photo before sign-off.";
     if (!proof?.detections) return "Repair analysis pending.";

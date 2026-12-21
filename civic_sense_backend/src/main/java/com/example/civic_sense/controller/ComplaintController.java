@@ -174,13 +174,27 @@ public class ComplaintController {
     // SEVERITY
     // =====================================================
 
-    // Re-run the full location analysis (OpenStreetMap)
+    @GetMapping("/{id}/potholes/outline")
+    public ResponseEntity<com.example.civic_sense.entity.Evidence.Outline> outline(@PathVariable Long id, Principal principal) {
+        requireOfficer(principal);
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(vision.outline(complaintService.get(id)));
+    }
+
+    @PutMapping("/{id}/potholes/outline")
+    public com.example.civic_sense.entity.Evidence.Outline saveOutline(@PathVariable Long id,
+            @RequestBody com.example.civic_sense.entity.Evidence.Outline outline, Principal principal) {
+        requireOfficer(principal);
+        return vision.save(complaintService.get(id), outline);
+    }
+
     @PostMapping("/{id}/potholes")
     public ResponseEntity<PotholeVision.Result> potholes(@PathVariable Long id,
+            @RequestParam(defaultValue = "") String points,
             @RequestParam(required = false) Long proofId, Principal principal) {
         requireOfficer(principal);
         return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
-                .body(vision.analyze(complaintService.get(id), proofId));
+                .body(vision.analyze(complaintService.get(id), proofId, points));
     }
 
     @PostMapping("/{id}/inspection")

@@ -326,6 +326,12 @@ class CivicSenseApplicationTests {
         mvc.perform(post(path + "/potholes").header("Authorization", bearer(officer)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.detections[0].polygon[0]").isArray())
                 .andExpect(jsonPath("$.model").exists());
+        if (System.getenv("CIVIC_TEST_SAM") != null) {
+            mvc.perform(post(path + "/potholes").param("points", "0.50,0.50;0.52,0.51")
+                    .header("Authorization", bearer(officer)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.model").value("MobileSAM"))
+                    .andExpect(jsonPath("$.detections").isArray());
+        }
         mvc.perform(put(path + "/severity/review").header("Authorization", bearer(officer))
                 .contentType("application/json").content("""
                     {"evidence":{"widthCm":60,"depthCm":12,"position":"TRAVEL_LANE"},"reason":"Test inspection"}
@@ -341,6 +347,28 @@ class CivicSenseApplicationTests {
         mvc.perform(post(path + "/potholes?proofId=" + proofId).header("Authorization", bearer(officer)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.detections[0].areaPx").isNumber());
         assertEquals("IN_PROGRESS", complaints.findById((long) id).orElseThrow().getStatus());
+    }
+
+    @Test
+    void correctedOutlineRequiresOfficerAndSurvivesReload() throws Exception {
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(320,320,1), "png", bytes);
+        String ref = uploadImage(bytes.toByteArray(), citizen);
+        int id = submit("""
+                {"category":"Pothole","description":"Outline test","mediaType":"PHOTO","mediaUrl":"%s"}
+                """.formatted(ref));
+        String path = "/api/complaints/" + id + "/potholes/outline";
+        String body = """
+                {"width":320,"height":320,"polygon":[[15,20],[100,100],[100,20]],"source":"MobileSAM"}
+                """;
+        mvc.perform(put(path).contentType("application/json").content(body).header("Authorization",bearer(citizen)))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(path).contentType("application/json").content(body.replace("15,20","500,20"))
+                .header("Authorization",bearer(officer))).andExpect(status().isBadRequest());
+        mvc.perform(put(path).contentType("application/json").content(body).header("Authorization",bearer(officer)))
+                .andExpect(status().isOk());
+        mvc.perform(get(path).header("Authorization",bearer(officer)))
+                .andExpect(jsonPath("$.source").value("MobileSAM")).andExpect(jsonPath("$.polygon[0][0]").value(15.0));
     }
 
     private String uploadImage(byte[] image, User user) throws Exception {

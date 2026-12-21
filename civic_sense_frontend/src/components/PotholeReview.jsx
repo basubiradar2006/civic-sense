@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { complaintCode, severityOf, severityScore, isVideo } from "../lib/format";
-import { dimensions, repairFinding } from "../lib/pothole";
+import { dimensions, repairFinding, imageMeasurements } from "../lib/pothole";
 import Evidence from "./Evidence";
 import "../styles/PotholeReview.css";
 
-function Photo({ title, src, result, active, corners = [], onPoint, marked = false }) {
+function Photo({ title, src, result, active, corners = [], prompts, onPoint, marked = false, outline }) {
     const size = result && !result.error ? result : null;
     const unit = size ? Math.max(size.width,size.height)/400 : 1;
     return <figure>
@@ -31,6 +31,9 @@ function Photo({ title, src, result, active, corners = [], onPoint, marked = fal
                                 fontSize={16*unit} strokeWidth={3*unit}>{i+1}</text>
                         </g>;
                     })}
+                    {outline?.length > 2 && <polygon points={outline.map(p=>p.join(",")).join(" ")}
+                        fill="#00ddc433" stroke="#00ddc4" strokeWidth={unit*1.8} strokeLinejoin="round"/>}
+                    {prompts?.map(([x,y],i)=><circle key={i} cx={x} cy={y} r={4*unit} fill="#007561" stroke="white" strokeWidth={unit}/>)}
                     {!!corners.length && <polygon points={corners.map(p=>p.join(",")).join(" ")}
                         fill="#2dd4bf33" stroke="#2dd4bf" strokeWidth={unit*2}/>}
                     {corners.map(([x,y],i) => <g key={i}>
@@ -63,9 +66,21 @@ export default function PotholeReview({ complaint: c, onClose, onReview, onInspe
     const [reason,setReason] = useState("");
     const [message,setMessage] = useState("");
     const path = "/api/complaints/"+c.id;
-    const original = results.original;
+    const [saved,setSaved] = useState(null);
+    const [mode,setMode] = useState("saved");
+    const [prompts,setPrompts] = useState([]);
+    const [working,setWorking] = useState(false);
+    const original = saved && (!results.original || results.original.error)
+        ? {...saved,detections:[]} : results.original;
+    const [trace,setTrace] = useState(null);
+    const guided = mode === "MobileSAM";
+    const drawing = mode === "Manual";
+    const correction = mode === "saved" ? saved?.polygon : trace;
+    const tracing = correction != null;
+    const source = mode === "saved" ? saved?.source : mode;
     const mask = original?.detections?.[index];
-    const estimate = dimensions(mask?.polygon,corners,Number(reference[0]),Number(reference[1]));
+    const pixels = imageMeasurements(correction ?? mask?.polygon,original?.width,original?.height);
+    const estimate = dimensions(pixels?.polygon,corners,Number(reference[0]),Number(reference[1]));
     const proof = proofs[proofIndex];
     const after = results[proof?.id];
     const pending = c.history?.at(-1)?.action === "INSPECTION_REQUESTED";
@@ -89,6 +104,13 @@ export default function PotholeReview({ complaint: c, onClose, onReview, onInspe
         }
         async function run() {
             if (!active) return;
+            if (!video) {
+                try {
+                    const outline = await api(path+"/potholes/outline");
+                    if (active) setSaved(outline);
+                } catch (error) { if (active) setMessage("Cannot load saved outline. "+error.message); }
+            }
+            if (!active) return;
             await analyze();
             if (!active) return;
             try {
@@ -104,14 +126,47 @@ export default function PotholeReview({ complaint: c, onClose, onReview, onInspe
         }
         const timer = setTimeout(run,0);
         return () => { active = false; clearTimeout(timer); };
-    },[path,attempt]);
+    },[path,attempt,video]);
+
+    function switchMode(next) {
+        setMode(next);
+        setTrace(next === "Manual" || next === "MobileSAM" ? [] : null);
+        setPrompts([]); setManual(""); setDepth(""); setMessage(""); setReason("");
+    }
+
+    async function guide(points) {
+        if (working || points.length>12) return;
+        setPrompts(points); setTrace([]); setMessage("");
+        if (!points.length) return;
+        setWorking(true);
+        try {
+            const query = points.map(([x,y]) => [x/original.width,y/original.height]
+                .map(n=>Math.max(0,Math.min(1,n)).toFixed(6)).join(",")).join(";");
+            const result = await api(path+"/potholes?points="+encodeURIComponent(query),{method:"POST"});
+            const polygon = result.model==="MobileSAM" && result.detections?.[0]?.polygon;
+            if (polygon) setTrace(polygon);
+            else setMessage("No connected outline found. Choose a different point or trace manually.");
+        } catch (error) { setMessage(error.message); }
+        finally { setWorking(false); }
+    }
+
+    async function saveOutline() {
+        setWorking(true);
+        try {
+            const body = {width:original.width,height:original.height,polygon:trace,source};
+            const outline = await api(path+"/potholes/outline",{method:"PUT",body});
+            setSaved(outline); setMode("saved"); setTrace(null); setPrompts([]);
+            setMessage("Outline saved for this photo. Severity unchanged.");
+        } catch (error) { setMessage(error.message); }
+        finally { setWorking(false); }
+    }
 
     async function save(event) {
         event.preventDefault();
         const width = manual ? Number(manual) : estimate?.width;
         if (!width && !depth && !position) return setMessage("Enter a measurement or road position first.");
         const log = manual ? "Field width" : estimate ?
-            "YOLOv8s #"+(index+1)+" estimated "+estimate.width+" x "+estimate.length+" cm, "+estimate.area+
+            (tracing ? source+" outline" : "YOLOv8s #"+(index+1))+" estimated "+estimate.width+" x "+estimate.length+" cm, "+estimate.area+
             " cm². Reference "+reference.join(" x ")+" cm at "+corners.map(p=>p.map(Math.round).join(",")).join(" / ") :
             "Manual review";
         try {
@@ -135,9 +190,27 @@ export default function PotholeReview({ complaint: c, onClose, onReview, onInspe
                 <div className="pv-pair">
                     <Photo title="Original complaint" src={video ? null : c.mediaUrl} result={original}
                         corners={corners} onPoint={measuring && corners.length < 4 ? p=>setCorners([...corners,p]) : null}/>
-                    <Photo title="YOLO outlines" src={video ? null : c.mediaUrl} result={original} active={index} marked/>
+                    <Photo title={tracing ? (mode==="saved" ? "Saved outline / " : "Preview / ")+source : "YOLO outlines"} src={video ? null : c.mediaUrl}
+                        result={tracing ? original : results.original} active={index} marked={!tracing}
+                        corners={drawing ? trace : []} outline={!drawing ? correction : null} prompts={prompts}
+                        onPoint={drawing ? p=>setTrace([...trace,p]) : guided && !working ? p=>guide([...prompts,p]) : null}/>
                 </div>
-                {!!original?.detections?.length && <>
+                {original?.detections && <fieldset disabled={working} className="pv-tabs pv-tools">
+                    {saved && <button aria-pressed={mode==="saved"} onClick={()=>switchMode("saved")}>Saved outline</button>}
+                    <button aria-pressed={!tracing} onClick={()=>switchMode("yolo")}>YOLO</button>
+                    <button aria-pressed={guided} onClick={()=>switchMode("MobileSAM")}>Click to outline</button>
+                    <button aria-pressed={drawing} onClick={()=>switchMode("Manual")}>Trace manually</button>
+                    {(drawing || guided) && <>
+                        <button disabled={guided ? !prompts.length : !trace.length}
+                            onClick={()=>guided ? guide(prompts.slice(0,-1)) : setTrace(trace.slice(0,-1))}>Undo point</button>
+                        <button disabled={!pixels} onClick={saveOutline}>{saved ? "Replace saved outline" : "Save outline"}</button>
+                    </>}
+                </fieldset>}
+                {working && <p role="status">Processing outline...</p>}
+                {guided && <p>Click inside the damage on the right. Add points inside missed areas, then check the outline before saving. {prompts.length}/12 points</p>}
+                {drawing && <p>Tap around the visible edge in order on the right photo. Three or more points calculate the visible area.</p>}
+                {tracing && <p>Only visible boundaries can be marked. Water may hide the underlying damage.</p>}
+                {!tracing && !!original?.detections?.length && <>
                     <div className="pv-tabs">{original.detections.map((d,i) =>
                         <button key={i} aria-pressed={i===index} onClick={()=>{
                             if (index !== i) {
@@ -149,6 +222,8 @@ export default function PotholeReview({ complaint: c, onClose, onReview, onInspe
                             }
                         }}>#{i+1} / {percent(d.confidence)}</button>)}</div>
                     <p>Confidence is the model score for each detection. The percentage under image area shows how much of this photo it covers.</p>
+                </>}
+                {pixels && <>
                     <button className="cp-btn cp-btn-ghost" onClick={()=>{setMeasuring(!measuring);setCorners([]);}}>
                         {measuring ? "Remove calibration" : "Calibrate with a known rectangle"}</button>
                     {measuring && <div className="pv-calibrate">
@@ -173,17 +248,20 @@ export default function PotholeReview({ complaint: c, onClose, onReview, onInspe
                     {proof.reviewNote && <p>{proof.reviewNote}</p>}
                     {proofs.some(p=>results[p.id]?.detections?.length) && <p role="status">At least one work photo shows possible remaining damage. Check the dates and all flagged photos.</p>}
                 </>}
-                <button className="cp-link-btn" onClick={()=>{setIndex(0);setProofIndex(0);setMessage("");setResults({});setAttempt(attempt+1);}}>Refresh analysis and repair photos</button>
+                <button disabled={working} className="cp-link-btn" onClick={()=>{switchMode("saved");setIndex(0);setProofIndex(0);setResults({});setAttempt(attempt+1);}}>Refresh analysis and repair photos</button>
             </section>
             <aside>
                 <span className="cp-eyebrow">Current priority</span>
                 <h3>{severityOf(c)}{severityScore(c) != null && " / "+severityScore(c)}</h3>
-                {mask && <><h4>Pothole #{index+1}</h4>
-                    <dl>{[["Confidence",percent(mask.confidence)],["Image area",mask.areaPx+" px² / "+percent(mask.fraction)],
+                {pixels && <><h4>{tracing ? "Visible outline" : "Pothole #"+(index+1)}</h4>
+                    {pixels.clipped && <p className="pv-alert">Outline reaches the image edge. Measurements may cover only part of the damage.</p>}
+                    <dl>{[[tracing ? "Source" : "Confidence",tracing ? source : percent(mask.confidence)],
+                        ["Image width × height",pixels.span],["Image area",pixels.areaPx+" px² / "+percent(pixels.fraction)],
                         ["Est. width",estimate ? estimate.width+" cm":"Uncalibrated"],
                         ["Est. length",estimate ? estimate.length+" cm":"Uncalibrated"],
                         ["Est. area",estimate ? estimate.area+" cm²":"Uncalibrated"]].map(([name,val])=>
                         <div key={name}><dt>{name}</dt><dd>{val}</dd></div>)}</dl></>}
+                {pixels && !estimate && <p>For centimetres, calibrate using a known rectangle in this photo or enter field measurements.</p>}
                 <p>Recorded width {c.hazardEvidence?.widthCm ? c.hazardEvidence.widthCm+" cm" : "unknown"} / depth {c.hazardEvidence?.depthCm ? c.hazardEvidence.depthCm+" cm" : "unknown"}</p>
                 <p>Depth requires a separate measurement. Confirm that all recorded values refer to the selected pothole.</p>
                 {!closed && <form onSubmit={save}>

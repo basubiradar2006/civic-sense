@@ -14,6 +14,9 @@ public class Evidence {
     public String mime;
     public Long edges;
     public String qualityWarning;
+    public record Outline(int width, int height, java.util.List<java.util.List<Double>> polygon, String source) {}
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    public Outline outline;
     @Column(columnDefinition = "bytea")
     public byte[] content;
 }
