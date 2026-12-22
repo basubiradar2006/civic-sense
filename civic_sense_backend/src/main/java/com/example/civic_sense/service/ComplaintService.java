@@ -260,8 +260,17 @@ public class ComplaintService {
 
     @Transactional
     public Complaint verify(Long id) {
+        return verify(id, null);
+    }
+
+    @Transactional
+    public Complaint verify(Long id, Double budget) {
         Complaint c = masterOf(get(id));
         requireStatus(c, "PENDING", "verified");
+        if (budget != null && Double.isFinite(budget) && budget >= 0) {
+            c.setBudget(budget);
+            c.recordEvent("BUDGET_ALLOCATED", "Officer");
+        }
         c.setStatus("VERIFIED");
         if (isRoad(c)) {
             User contractor = roadContractor(c);
@@ -275,7 +284,13 @@ public class ComplaintService {
         return saveAndPublish(c);
     }
 
+    @Transactional
     public Complaint assign(Long id, Long contractorId) {
+        return assign(id, contractorId, null);
+    }
+
+    @Transactional
+    public Complaint assign(Long id, Long contractorId, Double budget) {
         Complaint c = masterOf(get(id));
 
         User contractor = userRepository.findById(contractorId)
@@ -290,9 +305,24 @@ public class ComplaintService {
             throw new RuntimeException("Only VERIFIED complaints can be assigned");
         }
 
+        if (budget != null && Double.isFinite(budget) && budget >= 0) {
+            c.setBudget(budget);
+            c.recordEvent("BUDGET_ALLOCATED", "Officer");
+        }
         c.setContractor(contractor);
         c.setStatus("ASSIGNED");
         return saveAndPublish(c);
+    }
+
+    @Transactional
+    public Complaint updateBudget(Long id, Double amount) {
+        Complaint c = masterOf(get(id));
+        c.setBudget(amount);
+        c.recordEvent("BUDGET_UPDATED", "Officer");
+        Complaint saved = complaintRepository.save(c);
+        severityService.syncChildren(saved);
+        realtimeService.publish("UPDATED", saved);
+        return saved;
     }
 
     public Complaint start(Long id, User contractor) {

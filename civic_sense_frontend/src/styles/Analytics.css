@@ -1,0 +1,744 @@
+/* =====================================================
+   Analytics, Star Rating, Contractor Performance & Finance
+   Matches CivicPulse Dashboard.css & theme.css tokens
+===================================================== */
+
+.cp-stars {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.cp-star-btn {
+    border: 0;
+    background: transparent;
+    padding: 2px;
+    cursor: pointer;
+    line-height: 1;
+    color: #d1d5db;
+    transition: transform 0.12s ease, color 0.12s ease;
+    font-size: 20px;
+}
+
+.cp-star-btn:hover:not(:disabled) {
+    transform: scale(1.18);
+}
+
+.cp-star-btn.is-filled {
+    color: #f59e0b;
+}
+
+.cp-star-btn:disabled {
+    cursor: default;
+}
+
+.cp-stars-sm .cp-star-btn,
+.cp-stars-sm .cp-star-ro {
+    font-size: 14px;
+    padding: 0 1px;
+}
+
+.cp-star-ro {
+    color: #d1d5db;
+    font-size: 17px;
+    line-height: 1;
+}
+
+.cp-star-ro.is-filled {
+    color: #f59e0b;
+}
+
+.cp-star-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--cp-ink-2);
+    margin-left: 4px;
+}
+
+.cp-citizen-rate {
+    margin-top: 8px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    font-weight: 600;
+    color: #92400e;
+}
+
+/* ---------- shared analytics layout ---------- */
+
+.an-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 18px;
+}
+
+.an-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px;
+}
+
+.an-kpi {
+    background: var(--cp-surface);
+    border: 1px solid var(--cp-line);
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.an-kpi-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--cp-muted);
+}
+
+.an-kpi-value {
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--cp-ink);
+    line-height: 1.15;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.an-kpi-sub {
+    font-size: 12px;
+    color: var(--cp-muted);
+}
+
+.an-kpi.tone-amber { border-left: 4px solid #f59e0b; }
+.an-kpi.tone-teal { border-left: 4px solid #0f766e; }
+.an-kpi.tone-blue { border-left: 4px solid #2563eb; }
+.an-kpi.tone-green { border-left: 4px solid #16a34a; }
+.an-kpi.tone-red { border-left: 4px solid #dc2626; }
+.an-kpi.tone-slate { border-left: 4px solid #475569; }
+
+.an-tier {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+}
+.an-tier-top { background: #dcfce7; color: #166534; }
+.an-tier-reliable { background: #dbeafe; color: #1e40af; }
+.an-tier-average { background: #fef3c7; color: #92400e; }
+.an-tier-low { background: #fee2e2; color: #991b1b; }
+.an-tier-new { background: #f1f5f9; color: #475569; }
+
+.an-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+    gap: 16px;
+}
+
+.an-card {
+    background: var(--cp-surface);
+    border: 1px solid var(--cp-line);
+    border-radius: 14px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.an-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.an-card-head h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--cp-ink);
+}
+
+.an-card-head span {
+    font-size: 12px;
+    color: var(--cp-muted);
+}
+
+/* ---------- rating distribution ---------- */
+
+.an-rating-hero {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+}
+
+.an-rating-big {
+    min-width: 115px;
+    text-align: center;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+}
+
+.an-rating-big strong {
+    display: block;
+    font-size: 34px;
+    font-weight: 800;
+    color: #92400e;
+    line-height: 1.05;
+}
+
+.an-dist {
+    flex: 1;
+    min-width: 180px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.an-dist-row {
+    display: grid;
+    grid-template-columns: 36px 1fr 34px;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--cp-ink-2);
+}
+
+.an-track {
+    height: 9px;
+    background: #f1f5f9;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.an-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.3s ease;
+}
+
+.an-fill-amber { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+.an-fill-teal { background: linear-gradient(90deg, #0f766e, #14b8a6); }
+.an-fill-blue { background: linear-gradient(90deg, #2563eb, #60a5fa); }
+.an-fill-green { background: linear-gradient(90deg, #16a34a, #4ade80); }
+
+/* ---------- toolbar / segmented control ---------- */
+
+.an-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.an-seg {
+    display: inline-flex;
+    background: #f1f5f9;
+    border-radius: 10px;
+    padding: 3px;
+    gap: 3px;
+}
+
+.an-seg button {
+    border: 0;
+    background: transparent;
+    padding: 7px 13px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #475569;
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+
+.an-seg button.is-active {
+    background: #fff;
+    color: var(--cp-ink);
+    box-shadow: 0 1px 4px rgba(15, 29, 26, 0.1);
+}
+
+/* ---------- SVG charts ---------- */
+
+.an-chart-scroll {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.an-legend {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--cp-ink-2);
+}
+
+.an-legend i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    margin-right: 5px;
+    vertical-align: -1px;
+}
+
+.an-donut-wrap {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+}
+
+.an-donut-list {
+    flex: 1;
+    min-width: 180px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.an-donut-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+}
+
+.an-donut-item span {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 600;
+    color: var(--cp-ink-2);
+}
+
+.an-donut-item i {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    display: inline-block;
+}
+
+/* ---------- tables ---------- */
+
+.an-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.an-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.an-table th {
+    text-align: left;
+    padding: 10px 12px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--cp-muted);
+    border-bottom: 1px solid var(--cp-line);
+    white-space: nowrap;
+}
+
+.an-table td {
+    padding: 11px 12px;
+    border-bottom: 1px solid #f1f5f9;
+    color: var(--cp-ink);
+    vertical-align: middle;
+}
+
+.an-table tbody tr:hover {
+    background: #f8faf9;
+}
+
+.an-money {
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    color: #0f766e;
+    white-space: nowrap;
+}
+
+.an-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: #334155;
+    background: #f1f5f9;
+    padding: 2px 7px;
+    border-radius: 6px;
+}
+
+/* ---------- finance form ---------- */
+
+.an-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+    padding: 14px;
+    border-radius: 12px;
+    background: #f8faf9;
+    border: 1px solid var(--cp-line);
+}
+
+.an-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--cp-ink-2);
+}
+
+.an-field input,
+.an-field select {
+    padding: 8px 10px;
+    border: 1px solid var(--cp-line);
+    border-radius: 8px;
+    font-size: 13px;
+    background: #fff;
+    color: var(--cp-ink);
+}
+
+.an-form-actions {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.an-util-bar {
+    height: 12px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    overflow: hidden;
+    display: flex;
+}
+
+.an-util-spent { background: #0f766e; }
+.an-util-assigned { background: #3b82f6; }
+
+/* ---------- officer budget input ---------- */
+
+.cp-budget-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.cp-budget-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.cp-budget-row .cp-input {
+    max-width: 150px;
+}
+
+.cp-budget-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+    background: #ecfdf5;
+    color: #065f46;
+    border: 1px solid #a7f3d0;
+}
+
+.cp-view-switch {
+    display: inline-flex;
+    background: rgba(15, 118, 110, 0.08);
+    padding: 4px;
+    border-radius: 10px;
+    gap: 4px;
+}
+
+.cp-view-switch button {
+    border: 0;
+    background: transparent;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--cp-ink-2);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.cp-view-switch button.is-active {
+    background: #0f766e;
+    color: #fff;
+}
+
+.an-del-btn {
+    border: 0;
+    background: transparent;
+    color: #dc2626;
+    font-weight: 700;
+    font-size: 12px;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+}
+
+.an-del-btn:hover {
+    background: #fee2e2;
+}
+
+/* ---------- AI Analysis & Budget Suggestion Engine ---------- */
+
+.ai-panel {
+    background: linear-gradient(180deg, #f0fdfa 0%, #ffffff 48%);
+    border: 1px solid #99f6e4;
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+}
+
+.ai-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ai-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    background: #0f766e;
+    color: #fff;
+}
+
+.ai-badge-soft {
+    background: #ccfbf1;
+    color: #115e59;
+}
+
+.ai-section {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12.8px;
+    color: var(--cp-ink);
+    line-height: 1.45;
+}
+
+.ai-section strong {
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #0f766e;
+}
+
+.ai-list {
+    margin: 2px 0 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12.5px;
+    color: var(--cp-ink-2);
+}
+
+.ai-budget-card {
+    background: #ffffff;
+    border: 1px solid #a7f3d0;
+    border-radius: 11px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ai-budget-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ai-budget-amt {
+    font-size: 19px;
+    font-weight: 800;
+    color: #065f46;
+}
+
+.ai-breakdown {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-top: 1px dashed #d1fae5;
+    padding-top: 6px;
+    font-size: 12px;
+}
+
+.ai-breakdown-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.ai-suggest-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #065f46;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.ai-suggest-chip:hover {
+    background: #d1fae5;
+}
+
+.ai-contractor-drawer {
+    margin-top: 10px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* ---------- Budget Confirm Dialog ---------- */
+
+.bf-dialog {
+    border: 0;
+    border-radius: 16px;
+    padding: 0;
+    width: min(460px, calc(100vw - 24px));
+    box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+    overflow: hidden;
+    background: #fff;
+}
+
+.bf-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(2px);
+}
+
+.bf-head {
+    padding: 16px 20px;
+    background: linear-gradient(135deg, #0f766e, #115e59);
+    color: #fff;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.bf-head h3 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 800;
+}
+
+.bf-body {
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 13px;
+}
+
+.bf-summary {
+    background: #f8fafc;
+    border: 1px solid var(--cp-line);
+    border-radius: 11px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.bf-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: center;
+}
+
+.bf-row strong {
+    color: var(--cp-ink);
+}
+
+.bf-warn {
+    padding: 8px 11px;
+    border-radius: 9px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.bf-foot {
+    padding: 12px 20px 16px;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    border-top: 1px solid #f1f5f9;
+}
+
+.ai-modal {
+    border: 0;
+    border-radius: 16px;
+    padding: 0;
+    width: min(760px, calc(100vw - 24px));
+    max-height: calc(100vh - 36px);
+    overflow: auto;
+    box-shadow: 0 24px 64px rgba(15, 23, 42, 0.3);
+    background: #fff;
+}
+
+.ai-modal::backdrop {
+    background: rgba(15, 23, 42, 0.5);
+    backdrop-filter: blur(2px);
+}
+

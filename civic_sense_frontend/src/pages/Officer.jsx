@@ -1,5 +1,10 @@
 import PotholeReview from "../components/PotholeReview";
 import Performance from "../components/Performance";
+import FinancialAnalysis from "../components/FinancialAnalysis";
+import ContractorRankings from "../components/ContractorRankings";
+import AiAnalysisPanel from "../components/AiAnalysisPanel";
+import BudgetConfirmModal from "../components/BudgetConfirmModal";
+import StarRating, { formatINR } from "../components/StarRating";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import HazardEvidenceFields from "../components/HazardEvidenceFields";
@@ -80,6 +85,8 @@ function Officer() {
     const [flashIds, setFlashIds] = useState([]);
     const [activity, setActivity] = useState([]);
     const [busy, setBusy] = useState("");
+    const [view, setView] = useState("QUEUE");
+    const [financeRefresh, setFinanceRefresh] = useState(0);
     const { toasts, push, dismiss } = useToasts();
 
     // =====================================================
@@ -130,6 +137,9 @@ function Officer() {
         if (!c || c.mergedIntoId) return; // officers work on master complaints only
 
         setComplaints((list) => upsertById(list, c));
+        if (event.type === "UPDATED" || event.type === "CREATED") {
+            setFinanceRefresh((n) => n + 1);
+        }
 
         if (event.type === "MERGED") {
             // A manual merge can also hide another complaint: refresh quietly
@@ -249,14 +259,31 @@ function Officer() {
         }
     };
 
-    const verify = (c) =>
-        run(`verify-${c.id}`, () => api(`/api/complaints/${c.id}/verify`, { method: "PUT" }), `${complaintCode(c)} verified`);
+    const verify = (c, budget) =>
+        run(
+            `verify-${c.id}`,
+            () => {
+                const q = budget !== "" && budget != null ? `?budget=${encodeURIComponent(budget)}` : "";
+                return api(`/api/complaints/${c.id}/verify${q}`, { method: "PUT" });
+            },
+            `${complaintCode(c)} verified`
+        );
 
-    const assign = (c, contractorId) =>
+    const assign = (c, contractorId, budget) =>
         run(
             `assign-${c.id}`,
-            () => api(`/api/complaints/${c.id}/assign/${contractorId}`, { method: "PUT" }),
+            () => {
+                const q = budget !== "" && budget != null ? `?budget=${encodeURIComponent(budget)}` : "";
+                return api(`/api/complaints/${c.id}/assign/${contractorId}${q}`, { method: "PUT" });
+            },
             `${complaintCode(c)} assigned`
+        );
+
+    const saveBudget = (c, amount) =>
+        run(
+            `budget-${c.id}`,
+            () => api(`/api/complaints/${c.id}/budget`, { method: "PUT", body: { amount: Number(amount) } }),
+            `Budget saved for ${complaintCode(c)}`
         );
 
     const resolve = (c) =>
@@ -316,9 +343,37 @@ function Officer() {
                         </p>
                     </div>
                     <div className="cp-hero-actions">
-                        <button className="cp-btn cp-btn-ghost" onClick={recomputeAll} disabled={busy === "recompute"}>
-                            {busy === "recompute" ? <Spinner /> : <Icon name="refresh" size={16} />} Re-score all
-                        </button>
+                        <div className="cp-view-switch" role="tablist" aria-label="Officer dashboard view">
+                            <button
+                                role="tab"
+                                aria-selected={view === "QUEUE"}
+                                className={view === "QUEUE" ? "is-active" : ""}
+                                onClick={() => setView("QUEUE")}
+                            >
+                                <Icon name="layers" size={15} /> Priority queue
+                            </button>
+                            <button
+                                role="tab"
+                                aria-selected={view === "CONTRACTORS"}
+                                className={view === "CONTRACTORS" ? "is-active" : ""}
+                                onClick={() => setView("CONTRACTORS")}
+                            >
+                                Contractors ★
+                            </button>
+                            <button
+                                role="tab"
+                                aria-selected={view === "FINANCE"}
+                                className={view === "FINANCE" ? "is-active" : ""}
+                                onClick={() => setView("FINANCE")}
+                            >
+                                ₹ Financial analysis
+                            </button>
+                        </div>
+                        {view === "QUEUE" && (
+                            <button className="cp-btn cp-btn-ghost" onClick={recomputeAll} disabled={busy === "recompute"}>
+                                {busy === "recompute" ? <Spinner /> : <Icon name="refresh" size={16} />} Re-score all
+                            </button>
+                        )}
                     </div>
                 </section>
 
@@ -329,6 +384,12 @@ function Officer() {
                     </div>
                 )}
 
+                {view === "FINANCE" ? (
+                    <FinancialAnalysis refreshKey={financeRefresh} />
+                ) : view === "CONTRACTORS" ? (
+                    <ContractorRankings refreshKey={financeRefresh} />
+                ) : (
+                <>
                 <section className="cp-stats">
                     {[
                         ["open", "Open issues", stats.open, `${stats.citizens} citizen reports`, "primary", "layers"],
@@ -529,6 +590,7 @@ function Officer() {
                                     onMedia={setMedia}
                                     onVerify={verify}
                                     onAssign={assign}
+                                    onSaveBudget={saveBudget}
                                     onResolve={resolve}
                                     onReopen={reopen}
                                     onMerge={merge}
@@ -541,6 +603,8 @@ function Officer() {
                         </div>
                     )}
                 </section>
+                </>
+                )}
             </main>
 
             <MediaModal complaint={media} onClose={() => setMedia(null)} />
@@ -560,6 +624,7 @@ function OfficerDetail({
     onMedia,
     onVerify,
     onAssign,
+    onSaveBudget,
     onResolve,
     onReopen,
     onMerge,
@@ -569,7 +634,12 @@ function OfficerDetail({
     onOpenReport,
 }) {
     const [visionOpen, setVisionOpen] = useState(false);
+    const [aiOpen, setAiOpen] = useState(false);
     const [contractorId, setContractorId] = useState(c.contractor?.id ? String(c.contractor.id) : "");
+    const [budgetInput, setBudgetInput] = useState(c.budget != null ? String(c.budget) : "");
+    const [suggestion, setSuggestion] = useState(null);
+    const [ranked, setRanked] = useState([]);
+    const [confirm, setConfirm] = useState(null);
     const [reports, setReports] = useState(null);
     const [mergeTarget, setMergeTarget] = useState("");
     const [severityReview, setSeverityReview] = useState(null);
@@ -577,6 +647,38 @@ function OfficerDetail({
     const count = reportCount(c);
     const sla = slaInfo(c);
     const map = mapsUrl(c);
+    const isRoadPothole = ["pothole", "potholes", "road damage", "road collapse"].includes(c.category?.toLowerCase());
+
+    useEffect(() => {
+        setBudgetInput(c.budget != null ? String(c.budget) : "");
+    }, [c.budget]);
+
+    // Fetch ranked contractors with ratings & AI recommendations for assignment
+    useEffect(() => {
+        let active = true;
+        api(`/api/contractors/rankings?complaintId=${c.id}`)
+            .then((data) => { if (active) setRanked(Array.isArray(data) ? data : []); })
+            .catch(() => {});
+        return () => { active = false; };
+    }, [c.id, c.status, c.contractor?.id]);
+
+    const contractorOptions = ranked.length > 0 ? ranked : contractors;
+    const topPicks = ranked.filter((r) => r.recommended).slice(0, 2);
+
+    // Fetch AI budget suggestion for this complaint
+    useEffect(() => {
+        let active = true;
+        api(`/api/complaints/${c.id}/ai-analysis`)
+            .then((data) => {
+                if (!active) return;
+                setSuggestion(data?.budgetSuggestion || null);
+                if (c.budget == null && data?.budgetSuggestion?.recommended) {
+                    setBudgetInput((prev) => (prev === "" ? String(data.budgetSuggestion.recommended) : prev));
+                }
+            })
+            .catch(() => {});
+        return () => { active = false; };
+    }, [c.id, c.severityScore, c.hazardEvidence, c.budget]);
 
     // Load everyone who reported this issue (re-load when the count changes live)
     useEffect(() => {
@@ -633,31 +735,108 @@ function OfficerDetail({
                     </button>
                 )}
                 {c.status === "PENDING" && (
-                    <button className="cp-btn cp-btn-primary" onClick={() => onVerify(c)} disabled={!!busy}>
+                    <button
+                        className="cp-btn cp-btn-primary"
+                        onClick={() => {
+                            if (budgetInput !== "" && Number(budgetInput) >= 0) {
+                                setConfirm({
+                                    type: "verify",
+                                    title: "Confirm Approval & Budget",
+                                    actionLabel: "Verify & Allocate",
+                                    amount: Number(budgetInput),
+                                });
+                            } else {
+                                onVerify(c);
+                            }
+                        }}
+                        disabled={!!busy}
+                    >
                         {busy === `verify-${c.id}` ? <Spinner /> : <Icon name="shield" size={16} />} Verify complaint
                     </button>
                 )}
 
                 {(c.status === "VERIFIED" || c.status === "ASSIGNED") && (
-                    <div className="cp-assign">
-                        <select
-                            className="cp-select"
-                            value={contractorId}
-                            onChange={(e) => setContractorId(e.target.value)}
-                        >
-                            <option value="">Choose contractor…</option>
-                            {contractors.map((p) => (
-                                <option key={p.id} value={p.id}>{p.name || p.email}</option>
-                            ))}
-                        </select>
-                        <button
-                            className="cp-btn cp-btn-primary"
-                            disabled={!contractorId || !!busy || String(c.contractor?.id) === contractorId}
-                            onClick={() => onAssign(c, contractorId)}
-                        >
-                            {busy === `assign-${c.id}` ? <Spinner /> : <Icon name="wrench" size={16} />}
-                            {c.status === "ASSIGNED" ? "Reassign" : "Assign"}
-                        </button>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
+                        <div className="cp-assign">
+                            <select
+                                className="cp-select"
+                                value={contractorId}
+                                onChange={(e) => setContractorId(e.target.value)}
+                            >
+                                <option value="">Choose contractor (sorted by AI score)…</option>
+                                {contractorOptions.map((p) => {
+                                    const ratingTxt = p.averageRating != null ? `★ ${Number(p.averageRating).toFixed(1)}` : "New";
+                                    const metaTxt = p.resolvedCount != null
+                                        ? ` · ${p.resolvedCount} solved, ${p.activeCount} active`
+                                        : "";
+                                    const topTag = p.recommended ? " [TOP]" : "";
+                                    return (
+                                        <option key={p.id} value={p.id}>
+                                            {ratingTxt} — {p.name || p.email}{topTag}{metaTxt}
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                            <button
+                                className="cp-btn cp-btn-primary"
+                                disabled={!contractorId || !!busy || String(c.contractor?.id) === contractorId}
+                                onClick={() => {
+                                    const target = contractorOptions.find((p) => String(p.id) === String(contractorId));
+                                    setConfirm({
+                                        type: "assign",
+                                        title: c.status === "ASSIGNED" ? "Confirm Reassignment & Budget" : "Confirm Assignment & Budget",
+                                        actionLabel: c.status === "ASSIGNED" ? "Reassign & Allocate" : "Assign & Allocate",
+                                        contractorId,
+                                        contractorName: target?.name || target?.email || "Selected contractor",
+                                        amount: budgetInput !== "" ? Number(budgetInput) : (c.budget || 0),
+                                    });
+                                }}
+                            >
+                                {busy === `assign-${c.id}` ? <Spinner /> : <Icon name="wrench" size={16} />}
+                                {c.status === "ASSIGNED" ? "Reassign" : "Assign"}
+                            </button>
+                        </div>
+
+                        {/* Top AI recommended contractors */}
+                        {topPicks.length > 0 && (
+                            <div className="ai-budget-card" style={{ borderColor: "#99f6e4", background: "#f0fdfa" }}>
+                                <div style={{ fontSize: 11, fontWeight: 800, color: "#0f766e", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                                    ✦ Top recommended contractors for this issue
+                                </div>
+                                {topPicks.map((p) => (
+                                    <div
+                                        key={p.id}
+                                        style={{
+                                            display: "flex",
+                                            justifyContent: "space-between",
+                                            alignItems: "flex-start",
+                                            gap: 8,
+                                            paddingTop: 6,
+                                            borderTop: "1px dashed #99f6e4",
+                                        }}
+                                    >
+                                        <div style={{ fontSize: 12, lineHeight: 1.38 }}>
+                                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                                <b>#{p.rank} {p.name}</b>
+                                                {p.averageRating != null && <StarRating value={p.averageRating} size="sm" showValue />}
+                                                <span className="an-tier an-tier-top" style={{ padding: "1px 7px", fontSize: 10 }}>
+                                                    {p.tier}
+                                                </span>
+                                            </div>
+                                            <div style={{ color: "#334155", marginTop: 2 }}>{p.aiReason}</div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="ai-suggest-chip"
+                                            onClick={() => setContractorId(String(p.id))}
+                                            disabled={String(contractorId) === String(p.id)}
+                                        >
+                                            {String(contractorId) === String(p.id) ? "Selected" : "Select"}
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 )}
 
@@ -677,7 +856,79 @@ function OfficerDetail({
                         <Icon name="wrench" size={14} /> {personName(c.contractor)} is on this job
                     </div>
                 )}
+
+                <div className="cp-budget-box">
+                    {suggestion && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <button
+                                type="button"
+                                className="ai-suggest-chip"
+                                onClick={() => setBudgetInput(String(suggestion.recommended))}
+                                title={suggestion.summary}
+                            >
+                                ✦ AI Suggested: {formatINR(suggestion.recommended)}
+                            </button>
+                            <span className="cp-muted" style={{ fontSize: 11.5 }}>
+                                Range {formatINR(suggestion.min)}–{formatINR(suggestion.max)}
+                            </span>
+                        </div>
+                    )}
+                    <div className="cp-budget-row">
+                        <input
+                            className="cp-input"
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="Budget (₹ INR)"
+                            value={budgetInput}
+                            onChange={(e) => setBudgetInput(e.target.value)}
+                        />
+                        <button
+                            className="cp-btn cp-btn-sm cp-btn-ghost"
+                            disabled={!!busy || budgetInput === "" || Number(budgetInput) < 0}
+                            onClick={() => setConfirm({
+                                type: "budget",
+                                title: "Confirm Budget Update",
+                                actionLabel: "Confirm & Save Budget",
+                                amount: Number(budgetInput),
+                            })}
+                        >
+                            {busy === `budget-${c.id}` ? <Spinner /> : "Save budget"}
+                        </button>
+                        {c.budget != null && c.budget > 0 && (
+                            <span className="cp-budget-pill">Allotted: {formatINR(c.budget)}</span>
+                        )}
+                    </div>
+                    {c.status === "RESOLVED" && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                            <span className="cp-muted">Citizen rating:</span>
+                            {c.rating ? <StarRating value={c.rating} size="sm" showValue /> : <span className="cp-muted">Not rated yet</span>}
+                        </div>
+                    )}
+                </div>
             </div>
+
+            <BudgetConfirmModal
+                open={!!confirm}
+                title={confirm?.title}
+                actionLabel={confirm?.actionLabel}
+                complaintCode={complaintCode(c)}
+                category={c.category}
+                contractorName={confirm?.contractorName || (c.contractor ? personName(c.contractor) : null)}
+                amount={confirm?.amount}
+                suggestion={suggestion}
+                busy={!!busy}
+                onClose={() => setConfirm(null)}
+                onConfirm={async () => {
+                    const action = confirm;
+                    if (!action) return;
+                    let ok = false;
+                    if (action.type === "verify") ok = await onVerify(c, action.amount);
+                    else if (action.type === "assign") ok = await onAssign(c, action.contractorId, action.amount);
+                    else ok = await onSaveBudget(c, action.amount);
+                    if (ok) setConfirm(null);
+                }}
+            />
 
             <div className="cp-detail-grid">
                 <MediaThumb complaint={c} onOpen={onMedia} className="cp-detail-media" />
@@ -693,16 +944,33 @@ function OfficerDetail({
                 </div>
             </div>
 
-            {["pothole","potholes","road damage"].includes(c.category?.toLowerCase()) && (
-                <div className="cp-detail-section">
-                    <button className="cp-btn cp-btn-primary" onClick={()=>setVisionOpen(true)}>
-                        Review potholes with YOLO
+            <div className="cp-detail-section">
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                    <button
+                        className={`cp-btn ${aiOpen ? "cp-btn-dark" : "cp-btn-ghost"}`}
+                        onClick={() => setAiOpen((s) => !s)}
+                    >
+                        ✦ {aiOpen ? "Hide AI analysis" : "AI analysis & budget"}
                     </button>
-                    {c.history?.at(-1)?.action === "INSPECTION_REQUESTED" && <p>Field inspection requested</p>}
-                    {visionOpen && <PotholeReview complaint={c} onReview={onReview} onInspect={onInspect}
-                        busy={busy} onClose={()=>setVisionOpen(false)} />}
+                    {isRoadPothole && (
+                        <button className="cp-btn cp-btn-primary" onClick={() => setVisionOpen(true)}>
+                            AI & YOLO review
+                        </button>
+                    )}
                 </div>
-            )}
+                {aiOpen && (
+                    <AiAnalysisPanel
+                        complaintId={c.id}
+                        role="OFFICER"
+                        budgetHint={c.budget}
+                        onApplyBudget={(amt) => setBudgetInput(String(amt))}
+                        onOpenYolo={isRoadPothole ? () => setVisionOpen(true) : undefined}
+                    />
+                )}
+                {c.history?.at(-1)?.action === "INSPECTION_REQUESTED" && <p>Field inspection requested</p>}
+                {visionOpen && <PotholeReview complaint={c} onReview={onReview} onInspect={onInspect}
+                    busy={busy} onClose={() => setVisionOpen(false)} />}
+            </div>
             {c.description && <p className="cp-detail-desc">{c.description}</p>}
             {c.photoWarning && <p>{c.photoWarning}</p>}
             {c.suggestedCategory && <p>Similar verified photos suggest {c.suggestedCategory}. Check the category.</p>}

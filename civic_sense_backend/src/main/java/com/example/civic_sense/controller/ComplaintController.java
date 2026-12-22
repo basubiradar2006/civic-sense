@@ -358,19 +358,45 @@ public class ComplaintController {
     // =====================================================
 
     @PutMapping("/{id}/verify")
-    public Complaint verifyComplaint(@PathVariable Long id, Principal principal) {
+    public Complaint verifyComplaint(
+            @PathVariable Long id,
+            @RequestParam(required = false) Double budget,
+            Principal principal) {
 
         requireOfficer(principal);
-        return complaintService.verify(id);
+        if (budget != null && (!Double.isFinite(budget) || budget < 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Budget cannot be negative");
+        }
+        return complaintService.verify(id, budget);
     }
 
     @PutMapping("/{complaintId}/assign/{contractorId}")
     public Complaint assignContractor(
             @PathVariable Long complaintId,
-            @PathVariable Long contractorId, Principal principal) {
+            @PathVariable Long contractorId,
+            @RequestParam(required = false) Double budget,
+            Principal principal) {
 
         requireOfficer(principal);
-        return complaintService.assign(complaintId, contractorId);
+        if (budget != null && (!Double.isFinite(budget) || budget < 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Budget cannot be negative");
+        }
+        return complaintService.assign(complaintId, contractorId, budget);
+    }
+
+    public record BudgetUpdate(Double amount) {}
+
+    @PutMapping("/{id}/budget")
+    public Complaint updateBudget(
+            @PathVariable Long id,
+            @RequestBody BudgetUpdate request,
+            Principal principal) {
+
+        requireOfficer(principal);
+        if (request == null || request.amount() == null || !Double.isFinite(request.amount()) || request.amount() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Enter a valid non-negative budget amount");
+        }
+        return complaintService.updateBudget(id, request.amount());
     }
 
     @PutMapping("/{id}/start")

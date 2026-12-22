@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import ComplaintLike from "../components/ComplaintLike";
+import StarRating from "../components/StarRating";
 import {
     ActivityBell,
     AppHeader,
@@ -321,6 +322,11 @@ function Citizen() {
                                     flash={flashIds.includes(c.id)}
                                     onMedia={setMedia}
                                     onOpen={() => navigate(`/report/${c.id}`)}
+                                    onRated={(updated) => {
+                                        setMine((list) => upsertById(list, updated));
+                                        push(`Rated ${complaintCode(updated)} ${updated.rating} / 5 stars`, "success");
+                                    }}
+                                    onError={(msg) => push(msg, "danger")}
                                 />
                             ))}
                         </div>
@@ -334,8 +340,24 @@ function Citizen() {
     );
 }
 
-function CitizenCard({ complaint: c, mine, flash, onMedia, onOpen }) {
+function CitizenCard({ complaint: c, mine, flash, onMedia, onOpen, onRated, onError }) {
     const count = reportCount(c);
+    const [ratingBusy, setRatingBusy] = useState(false);
+
+    const rateJob = async (stars) => {
+        setRatingBusy(true);
+        try {
+            const updated = await api(`/api/complaints/${c.id}/feedback`, {
+                method: "PUT",
+                body: { stars, requestReopen: false },
+            });
+            onRated?.(updated?.id ? updated : { ...c, rating: stars });
+        } catch (err) {
+            onError?.(err.message);
+        } finally {
+            setRatingBusy(false);
+        }
+    };
 
     return (
         <article className={`cp-card ${flash ? "cp-flash" : ""}`}>
@@ -382,6 +404,20 @@ function CitizenCard({ complaint: c, mine, flash, onMedia, onOpen }) {
                 )}
 
                 <StatusTimeline status={c.status} />
+
+                {mine && c.status === "RESOLVED" && (
+                    <div className="cp-citizen-rate">
+                        <span>{c.rating ? "Your contractor rating" : "Rate this solved work"}</span>
+                        <StarRating
+                            value={c.rating || 0}
+                            onChange={rateJob}
+                            disabled={ratingBusy}
+                            size="sm"
+                            showValue={!!c.rating}
+                            label="Rate contractor"
+                        />
+                    </div>
+                )}
             </div>
 
             <div className="cp-card-foot">

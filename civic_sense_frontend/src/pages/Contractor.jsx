@@ -1,4 +1,7 @@
 import FieldPlan from "../components/FieldPlan";
+import ContractorPerformance from "../components/ContractorPerformance";
+import AiAnalysisPanel from "../components/AiAnalysisPanel";
+import { formatINR } from "../components/StarRating";
 import { position } from "../lib/field";
 import Evidence from "../components/Evidence";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -63,6 +66,7 @@ function Contractor() {
     const [media, setMedia] = useState(null);
     const [flashIds, setFlashIds] = useState([]);
     const [activity, setActivity] = useState([]);
+    const [perfRefresh, setPerfRefresh] = useState(0);
     // Rebuild open job notifications after sign-in, including reports received offline.
     const notifications = useMemo(() => {
         const messages = jobs.filter(TABS.QUEUE.match).flatMap((job) => {
@@ -135,12 +139,17 @@ function Contractor() {
         const known = jobs.some((j) => j.id === c.id);
 
         if (assignedToMe) {
+            const before = jobs.find((j) => j.id === c.id);
             setJobs((list) => upsertById(list, c));
+            setPerfRefresh((n) => n + 1);
             if (!known && c.status === "ASSIGNED") {
                 push(`New job assigned: ${complaintCode(c)} · ${c.category}`, "warn");
                 flash(c.id);
             } else if (known && event.type === "UPDATED") {
-                const before = jobs.find((j) => j.id === c.id);
+                if (before?.budget !== c.budget && c.budget != null) {
+                    push(`Budget updated for ${complaintCode(c)}: ${formatINR(c.budget)}`, "info");
+                    flash(c.id);
+                }
                 if (before?.status !== c.status) {
                     push(`${complaintCode(c)} is now ${statusLabel(c.status)}`, "success");
                     setActivity((items) => [
@@ -155,6 +164,7 @@ function Contractor() {
         } else if (known) {
             // Reassigned to someone else
             setJobs((list) => list.filter((j) => j.id !== c.id));
+            setPerfRefresh((n) => n + 1);
             push(`${complaintCode(c)} was reassigned`, "info");
         }
 
@@ -213,7 +223,9 @@ function Contractor() {
 
     const visible = tab === "AREA"
         ? [...area].sort(bySeverity)
-        : jobs.filter(TABS[tab].match).sort(byUrgency);
+        : TABS[tab]
+            ? jobs.filter(TABS[tab].match).sort(byUrgency)
+            : [];
 
     // =====================================================
     // RENDER
@@ -272,10 +284,24 @@ function Contractor() {
                             >
                                 City overview <b>{area.length}</b>
                             </button>
+                            <button
+                                className={`cp-tab ${tab === "PERFORMANCE" ? "is-active" : ""}`}
+                                onClick={() => setTab("PERFORMANCE")}
+                            >
+                                Performance ★
+                            </button>
+                            <button
+                                className={`cp-tab ${tab === "HISTORY" ? "is-active" : ""}`}
+                                onClick={() => setTab("HISTORY")}
+                            >
+                                History & Budget <b>{stats.done}</b>
+                            </button>
                         </div>
                     </div>
 
-                    {loading ? (
+                    {tab === "PERFORMANCE" || tab === "HISTORY" ? (
+                        <ContractorPerformance mode={tab} refreshKey={perfRefresh} />
+                    ) : loading ? (
                         <SkeletonList rows={3} />
                     ) : visible.length === 0 ? (
                         <EmptyState icon={tab === "QUEUE" ? "wrench" : "layers"} title={tab === "QUEUE" ? "No active jobs" : "Nothing here"}>
@@ -326,6 +352,7 @@ function JobCard({ job, busy, flash, onMedia, onStart, onComplete, onToast }) {
     const [photos, setPhotos] = useState([]);
     const [files, setFiles] = useState([]);
     const [uploading, setUploading] = useState(false);
+    const [showAi, setShowAi] = useState(false);
     const inputRef = useRef(null);
 
     const hasProof = photos.some(p => !job.proofRequiredSince || p.uploadedAt >= job.proofRequiredSince);
@@ -388,6 +415,12 @@ function JobCard({ job, busy, flash, onMedia, onStart, onComplete, onToast }) {
                 <div className="cp-job-facts">
                     <span><Icon name="pin" size={14} /> {shortAddress(job)}</span>
                     <span className={`cp-chip cp-chip-${sla.tone}`}><Icon name="clock" size={11} /> {sla.label}</span>
+                    {job.budget != null && job.budget > 0 && (
+                        <span className="cp-budget-pill">Budget: {formatINR(job.budget)}</span>
+                    )}
+                    {job.rating > 0 && (
+                        <span className="cp-chip cp-chip-ok">★ {job.rating} / 5</span>
+                    )}
                     <span>
                         <ReportCount complaint={job} compact /> {count === 1 ? "1 citizen affected" : `${count} citizens reported this`}
                     </span>
@@ -447,9 +480,26 @@ function JobCard({ job, busy, flash, onMedia, onStart, onComplete, onToast }) {
                         />
                     </div>
                 )}
+                {showAi && (
+                    <div className="ai-contractor-drawer">
+                        <AiAnalysisPanel
+                            complaintId={job.id}
+                            role="CONTRACTOR"
+                            budgetHint={job.budget}
+                            compact
+                        />
+                    </div>
+                )}
             </div>
 
             <div className="cp-job-actions">
+                <button
+                    type="button"
+                    className={`cp-btn ${showAi ? "cp-btn-dark" : "cp-btn-ghost"}`}
+                    onClick={() => setShowAi((s) => !s)}
+                >
+                    ✦ {showAi ? "Hide AI tips" : "AI suggestions"}
+                </button>
                 {map && (
                     <a className="cp-btn cp-btn-ghost" href={map} target="_blank" rel="noreferrer">
                         <Icon name="pin" size={16} /> Navigate

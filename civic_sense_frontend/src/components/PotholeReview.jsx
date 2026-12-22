@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { complaintCode, severityOf, severityScore, isVideo } from "../lib/format";
 import { dimensions, repairFinding, imageMeasurements } from "../lib/pothole";
 import Evidence from "./Evidence";
+import AiAnalysisPanel from "./AiAnalysisPanel";
 import "../styles/PotholeReview.css";
 
 function Photo({ title, src, result, active, corners = [], prompts, onPoint, marked = false, outline }) {
@@ -183,8 +184,11 @@ export default function PotholeReview({ complaint: c, onClose, onReview, onInspe
 
     return <dialog ref={modal} className="pv-dialog" onCancel={onClose} aria-labelledby="pv-title">
         <header><div><span className="cp-eyebrow">{complaintCode(c)} / Road inspection</span>
-            <h2 id="pv-title">Pothole review</h2></div>
+            <h2 id="pv-title">AI & YOLO analysis</h2></div>
             <button className="cp-btn cp-btn-ghost" onClick={onClose}>Close</button></header>
+        <div style={{ padding: "0 0 14px" }}>
+            <AiAnalysisPanel complaintId={c.id} role="OFFICER" budgetHint={c.budget} compact />
+        </div>
         <div className="pv-layout">
             <section>
                 <div className="pv-pair">

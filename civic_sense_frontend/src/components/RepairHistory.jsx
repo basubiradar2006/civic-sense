@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react";
 import { api, getStoredUser } from "../lib/api";
 import Evidence from "./Evidence";
+import StarRating from "./StarRating";
 import "../styles/repair.css";
 
 export default function RepairHistory({ report, photos }) {
     const [master, setMaster] = useState(null);
-    const [stars, setStars] = useState(report.rating || "");
+    const [stars, setStars] = useState(report.rating || 0);
     const [request, setRequest] = useState(false);
     const [message, setMessage] = useState("");
     const [busy, setBusy] = useState(false);
     const [split, setSplit] = useState(50);
     const current = master || report;
+    const stored = getStoredUser();
+    const myId = stored?.userId ?? stored?.id;
     const latest = photos.reduce((a, p) => !a || a.uploadedAt < p.uploadedAt ? p : a, null);
     useEffect(() => {
         if (!report.mergedIntoId) return;
@@ -23,12 +26,16 @@ export default function RepairHistory({ report, photos }) {
 
     async function submit(event) {
         event.preventDefault();
+        if (!stars || stars < 1) {
+            setMessage("Please choose a rating from 1 to 5 stars.");
+            return;
+        }
         setBusy(true);
         try {
             await api("/api/complaints/" + report.id + "/feedback", {
                 method: "PUT", body: { stars: Number(stars), requestReopen: request },
             });
-            setMessage(request ? "Your review request was sent to the officer." : "Rating saved.");
+            setMessage(request ? "Your review request was sent to the officer." : `Thanks! Rated ${stars} / 5 stars.`);
         } catch (error) { setMessage(error.message); }
         finally { setBusy(false); }
     }
@@ -53,13 +60,13 @@ export default function RepairHistory({ report, photos }) {
                 <input type="range" value={split} onChange={e => setSplit(e.target.value)} />
             </label>
         </div>}
-        {current.status === "RESOLVED" && report.user?.id === getStoredUser()?.id && <form onSubmit={submit}>
-            <label>How was the repair? <select required value={stars} onChange={e => setStars(e.target.value)}>
-                <option value="">Rate this work</option>
-                {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} / 5</option>)}
-            </select></label>
+        {current.status === "RESOLVED" && report.user?.id === myId && <form onSubmit={submit}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <span>How was the repair?</span>
+                <StarRating value={stars} onChange={setStars} disabled={busy} showValue label="Contractor rating" />
+            </div>
             <label><input type="checkbox" checked={request} onChange={e => setRequest(e.target.checked)} /> Request another inspection</label>
-            <button disabled={busy}>Save feedback</button>
+            <button disabled={busy || !stars}>Save feedback</button>
         </form>}
         <p role="status">{message}</p>
     </section>;

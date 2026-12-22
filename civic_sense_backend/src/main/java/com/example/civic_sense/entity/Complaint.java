@@ -194,10 +194,15 @@ public class Complaint {
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private LocalDateTime resolvedAt;
 
+    // Allotted government budget (INR) for resolving this problem
+    private Double budget;
+
     public List<Event> getHistory() { return history == null ? List.of() : List.copyOf(history); }
     public Integer getRating() { return rating; }
     public Boolean getReopenRequested() { return reopenRequested; }
     public LocalDateTime getResolvedAt() { return resolvedAt; }
+    public Double getBudget() { return budget; }
+    public void setBudget(Double budget) { this.budget = budget; }
 
     public void recordEvent(String action, String actor) {
         history = new java.util.ArrayList<>(getHistory());
